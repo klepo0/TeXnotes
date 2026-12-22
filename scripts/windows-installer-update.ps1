@@ -1,5 +1,5 @@
 # Tries the NSIS installer built in target/release/bundle/nsis as an update,
-# clicked through as a person would, on a Windows machine where Cairn may be
+# clicked through as a person would, on a Windows machine where TeXnotes may be
 # installed and changed: CI's windows-installer job runs it. It installs the
 # build with /S, then makes that install look older (DisplayVersion 1.0.0 in
 # its uninstall entry, which is all the installer reads of the version) and
@@ -15,7 +15,7 @@
 #
 # The installer's window is driven by posting Next (WM_COMMAND IDOK) to it,
 # which NSIS ignores while Next is disabled, so the window needs no focus.
-# On the Finish page every box is unticked first, so that Cairn does not start.
+# On the Finish page every box is unticked first, so that TeXnotes does not start.
 #
 #   pwsh scripts/windows-installer-update.ps1
 $ErrorActionPreference = 'Stop'
@@ -116,14 +116,14 @@ public static class Win {
 
 $setup = (Get-ChildItem target/release/bundle/nsis/*-setup.exe | Select-Object -First 1).FullName
 $version = (Get-Content app/src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
-$entry = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Cairn'
+$entry = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\TeXnotes'
 $data = @("$env:APPDATA\app.texmark.notes", "$env:LOCALAPPDATA\app.texmark.notes")
-$startMenu = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Cairn.lnk"
+$startMenu = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\TeXnotes.lnk"
 $failed = [System.Collections.Generic.List[string]]::new()
 
 # The pages, by their titles, in the order they are looked for.
 $titles = @('Already Installed', 'Choose Install Location', 'Installation Complete', 'Installing',
-    'Welcome to Cairn Setup', 'Completing Cairn Setup')
+    'Welcome to TeXnotes Setup', 'Completing TeXnotes Setup')
 
 function Fail([string]$what) {
     Write-Host "FAIL: $what"
@@ -139,7 +139,7 @@ function Get-Version {
 }
 
 # Clicks the installer through with the defaults. Stops at a page named in
-# $stopAt, and at a window of Cairn's uninstaller. Returns the pages seen and
+# $stopAt, and at a window of TeXnotes's uninstaller. Returns the pages seen and
 # the exit code (null when stopped).
 function Invoke-Interactive([string[]]$stopAt) {
     $p = Start-Process -FilePath $setup -PassThru
@@ -149,7 +149,7 @@ function Invoke-Interactive([string[]]$stopAt) {
     try {
         while (-not $p.HasExited) {
             if ((Get-Date) -gt $deadline) { return @{ pages = $pages; stop = 'no end after 120 s' } }
-            if ([Win]::Titles() | Where-Object { $_ -like 'Cairn Uninstall*' }) {
+            if ([Win]::Titles() | Where-Object { $_ -like 'TeXnotes Uninstall*' }) {
                 return @{ pages = $pages; stop = 'a window of the uninstaller' }
             }
             $dialog = [Win]::DialogOf($p.Id)
@@ -163,7 +163,7 @@ function Invoke-Interactive([string[]]$stopAt) {
             if ($page -and -not $clicked[$key] -and [Win]::NextEnabled($dialog)) {
                 Start-Sleep -Milliseconds 300
                 if ([Win]::NextEnabled($dialog)) {
-                    if ($page -eq 'Completing Cairn Setup') {
+                    if ($page -eq 'Completing TeXnotes Setup') {
                         Write-Host "  unticked: $([Win]::Untick([Win]::Page($dialog)) -join ', ')"
                     }
                     $clicked[$key] = $true

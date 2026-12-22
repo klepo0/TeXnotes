@@ -48,19 +48,26 @@ pub fn output_paths(path: &str, ext: &str) -> [String; 2] {
     [sibling(path, ext), format!("{path}.{ext}")]
 }
 
-/// The first line of an exported `.tex`: says where it came from, and lets a
-/// later export of the same note replace it.
+/// The first line of an exported `.tex`: tells people where it came from.
 pub fn export_marker(note: &str) -> String {
     let name = note.rsplit('/').next().unwrap_or(note);
     format!("% Made by TeXnotes from {name}: Export to LaTeX replaces this file.\n")
 }
 
-/// What TeXnotes last wrote at each output path, so that a later export or
-/// build replaces its own file and nothing else: "vault folder\npath" to the
-/// content hash. Kept in the app's data folder, out of the notebook.
+/// What TeXnotes last wrote at an output path: from which note, with which
+/// content hash.
+#[derive(Serialize, serde::Deserialize, Clone, Debug, PartialEq)]
+pub struct Made {
+    pub note: String,
+    pub hash: String,
+}
+
+/// What TeXnotes last wrote at each output path ("vault folder\npath"), so
+/// that a later export or build of the same note replaces its own file and
+/// nothing else. Kept in the app's data folder, out of the notebook.
 struct Ledger {
     file: PathBuf,
-    map: HashMap<String, String>,
+    map: HashMap<String, Made>,
 }
 
 static LEDGER: Mutex<()> = Mutex::new(());
@@ -101,29 +108,30 @@ fn ledger_key(v: &cairn_core::Vault, out: &str) -> String {
 pub enum Slot {
     /// Nothing: create the file, failing if one appears meanwhile.
     Free,
-    /// A file TeXnotes made from this note, with this hash: replace it only
-    /// while it still has that hash.
+    /// The file TeXnotes last wrote there from this note, unchanged since,
+    /// with this hash: replace it only while it still has that hash.
     Ours(String),
-    /// Someone else's file: leave it alone.
+    /// Anything else: leave it alone.
     Taken,
 }
 
-/// Decides a slot from the file's bytes (if any), the hash TeXnotes recorded
-/// for it (if any) and the marker its own `.tex` exports start with (if any).
-pub fn slot(current: Option<&[u8]>, recorded: Option<&str>, marker: Option<&str>) -> Slot {
+/// Decides a slot from the file's bytes (if any) and what TeXnotes recorded
+/// writing there (if anything). Only a record of this very note with the
+/// file's current hash lets it be replaced; the marker line of an exported
+/// `.tex` is for people and gives no permission.
+pub fn slot(current: Option<&[u8]>, recorded: Option<&Made>, note: &str) -> Slot {
     let Some(cur) = current else { return Slot::Free };
     let h = hash_hex(cur);
-    let marked = marker.is_some_and(|m| cur.starts_with(m.as_bytes()));
-    if recorded == Some(h.as_str()) || marked {
-        Slot::Ours(h)
-    } else {
-        Slot::Taken
+    match recorded {
+        Some(m) if m.note == note && m.hash == h => Slot::Ours(h),
+        _ => Slot::Taken,
     }
 }
 
 /// Writes `data` as the output `ext` of the note `note` without ever
-/// replacing a file TeXnotes did not make from that note. Returns its path.
-fn write_output(app: &AppHandle, v: &cairn_core::Vault, note: &str, ext: &str, data: &[u8], marker: Option<&str>) -> CmdResult<String> {
+/// replacing a file TeXnotes did not write from that note, or one changed
+/// since. Returns its path.
+fn write_output(app: &AppHandle, v: &cairn_core::Vault, note: &str, ext: &str, data: &[u8]) -> CmdResult<String> {
     let _g = LEDGER.lock().unwrap_or_else(|e| e.into_inner());
     let mut ledger = Ledger::load(app)?;
     let paths = output_paths(note, ext);
@@ -134,7 +142,7 @@ fn write_output(app: &AppHandle, v: &cairn_core::Vault, note: &str, ext: &str, d
             Err(e) => return Err(e),
         };
         let key = ledger_key(v, to);
-        let r = match slot(current.as_deref(), ledger.map.get(&key).map(String::as_str), marker) {
+        let r = match slot(current.as_deref(), ledger.map.get(&key), note) {
             Slot::Taken => continue,
             // No-clobber: AlreadyExists if a file appeared since the read.
             Slot::Free => v.write_new_file(to, data),
@@ -144,7 +152,7 @@ fn write_output(app: &AppHandle, v: &cairn_core::Vault, note: &str, ext: &str, d
         match r {
             Ok(r) => {
                 emit(app, &r.changes);
-                ledger.map.insert(key, hash_hex(data));
+                ledger.map.insert(key, Made { note: note.to_string(), hash: hash_hex(data) });
                 ledger.save();
                 return Ok(to.clone());
             }
@@ -154,7 +162,7 @@ fn write_output(app: &AppHandle, v: &cairn_core::Vault, note: &str, ext: &str, d
     }
     let names: Vec<&str> = paths.iter().map(|p| p.rsplit('/').next().unwrap_or(p)).collect();
     Err(CoreError::Io(format!(
-        "{} and {} are files TeXnotes didn't make from this note, so it left them alone. Move or rename one, then try again.",
+        "{} and {} are files TeXnotes didn't make from this note, or were changed since, so it left them alone. Move or rename one, then try again.",
         names[0], names[1]
     )))
 }
@@ -165,9 +173,8 @@ fn write_output(app: &AppHandle, v: &cairn_core::Vault, note: &str, ext: &str, d
 pub async fn export_latex(app: AppHandle, state: State<'_, AppState>, path: String, latex: String) -> CmdResult<String> {
     let v = vault(&state)?;
     let rel = cairn_core::path::normalize(&path)?;
-    let marker = export_marker(&rel);
-    let data = format!("{marker}{latex}");
-    write_output(&app, &v, &rel, "tex", data.as_bytes(), Some(&marker))
+    let data = format!("{}{latex}", export_marker(&rel));
+    write_output(&app, &v, &rel, "tex", data.as_bytes())
 }
 
 #[derive(Serialize)]
@@ -285,7 +292,7 @@ pub async fn build_pdf(app: AppHandle, state: State<'_, AppState>, path: String,
             .unwrap_or_else(|_| String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr));
         return Ok(BuildPdf { pdf: None, log: log_tail(&log, 30) });
     };
-    let to = write_output(&app, &v, &rel, "pdf", &bytes, None)?;
+    let to = write_output(&app, &v, &rel, "pdf", &bytes)?;
     Ok(BuildPdf { pdf: Some(to), log: String::new() })
 }
 
@@ -303,23 +310,31 @@ mod tests {
     #[test]
     fn outputs_never_replace_a_file_texnotes_did_not_make() {
         assert_eq!(output_paths("a/Notes.tmd", "tex"), ["a/Notes.tex".to_string(), "a/Notes.tmd.tex".to_string()]);
-        let marker = export_marker("a/Notes.tmd");
-        assert!(marker.starts_with("% Made by TeXnotes from Notes.tmd:"));
-        let ours = format!("{marker}\\documentclass{{article}}");
+        assert!(export_marker("a/Notes.tmd").starts_with("% Made by TeXnotes from Notes.tmd:"));
+        let made = |note: &str, data: &[u8]| Made { note: note.into(), hash: hash_hex(data) };
+        let ours = format!("{}\\documentclass{{article}}", export_marker("a/Notes.tmd"));
+        let ours = ours.as_bytes();
         // Nothing there: create it.
-        assert_eq!(slot(None, None, Some(&marker)), Slot::Free);
+        assert_eq!(slot(None, None, "a/Notes.tmd"), Slot::Free);
         // A hand-written Notes.tex next to the note: never replaced.
-        assert_eq!(slot(Some(b"\\documentclass{article} % mine"), None, Some(&marker)), Slot::Taken);
-        // An export of Notes.md, which shares the name: not this note's.
+        assert_eq!(slot(Some(b"\\documentclass{article} % mine"), None, "a/Notes.tmd"), Slot::Taken);
+        // This note's own last export, unchanged.
+        assert_eq!(slot(Some(ours), Some(&made("a/Notes.tmd", ours)), "a/Notes.tmd"), Slot::Ours(hash_hex(ours)));
+        // Notes.md exported to Notes.tex first: the ledger records Notes.md,
+        // so exporting Notes.tmd must not take it.
         let md = format!("{}x", export_marker("a/Notes.md"));
-        assert_eq!(slot(Some(md.as_bytes()), None, Some(&marker)), Slot::Taken);
-        // This note's own export, or a file whose hash TeXnotes recorded.
-        assert_eq!(slot(Some(ours.as_bytes()), None, Some(&marker)), Slot::Ours(hash_hex(ours.as_bytes())));
+        assert_eq!(slot(Some(md.as_bytes()), Some(&made("a/Notes.md", md.as_bytes())), "a/Notes.tmd"), Slot::Taken);
+        // An export edited by hand below its marker line: changed, so kept.
+        let edited = format!("{}\\documentclass{{article}} % my edit", export_marker("a/Notes.tmd"));
+        assert_eq!(slot(Some(edited.as_bytes()), Some(&made("a/Notes.tmd", ours)), "a/Notes.tmd"), Slot::Taken);
+        // The marker alone, with no record (another computer): kept.
+        assert_eq!(slot(Some(ours), None, "a/Notes.tmd"), Slot::Taken);
+        // PDFs the same way.
         let pdf = b"%PDF-1.5 built";
-        assert_eq!(slot(Some(pdf), Some(&hash_hex(pdf)), None), Slot::Ours(hash_hex(pdf)));
-        // An existing PDF TeXnotes did not write, or changed since.
-        assert_eq!(slot(Some(pdf), None, None), Slot::Taken);
-        assert_eq!(slot(Some(pdf), Some(&hash_hex(b"older")), None), Slot::Taken);
+        assert_eq!(slot(Some(pdf), Some(&made("a/Notes.tmd", pdf)), "a/Notes.tmd"), Slot::Ours(hash_hex(pdf)));
+        assert_eq!(slot(Some(pdf), Some(&made("a/Notes.md", pdf)), "a/Notes.tmd"), Slot::Taken);
+        assert_eq!(slot(Some(pdf), None, "a/Notes.tmd"), Slot::Taken);
+        assert_eq!(slot(Some(pdf), Some(&made("a/Notes.tmd", b"older")), "a/Notes.tmd"), Slot::Taken);
     }
 
     #[test]
