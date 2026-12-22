@@ -451,7 +451,7 @@ fn config_bytes_round_trip_and_keep_to_a_size_limit() {
     assert_eq!(v.read_config_bytes("fonts/A.woff2", font.len() as u64).unwrap(), Some(font));
     // One byte more than the limit allows.
     fs::write(d.path().join(".cairn/fonts/Big.ttf"), vec![0u8; (1 << 20) + 1]).unwrap();
-    assert_eq!(v.read_config_bytes("fonts/Big.ttf", 1 << 20), Err(CoreError::Io("\"fonts/Big.ttf\" is 2 MB, more than the 1 MB that Cairn reads.".into())));
+    assert_eq!(v.read_config_bytes("fonts/Big.ttf", 1 << 20), Err(CoreError::Io("\"fonts/Big.ttf\" is 2 MB, more than the 1 MB that TeXnotes reads.".into())));
     fs::create_dir(d.path().join(".cairn/fonts/Dir.otf")).unwrap();
     assert!(v.read_config_bytes("fonts/Dir.otf", 1 << 20).is_err());
     // Text config keeps working through the same write.
@@ -528,7 +528,7 @@ fn config_bytes_refuse_a_link_to_a_device() {
     assert_eq!(v.read_config("settings.json"), Err(CoreError::Io("\".cairn/settings.json\" is not a file.".into())));
     // And one far too large to be settings.
     fs::write(d.path().join(".cairn/huge.json"), vec![b' '; (16 << 20) + 1]).unwrap();
-    assert_eq!(v.read_config("huge.json"), Err(CoreError::Io("\"huge.json\" is more than the 16 MB that Cairn reads.".into())));
+    assert_eq!(v.read_config("huge.json"), Err(CoreError::Io("\"huge.json\" is more than the 16 MB that TeXnotes reads.".into())));
 }
 
 #[test]

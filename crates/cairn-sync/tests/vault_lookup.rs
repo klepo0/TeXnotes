@@ -51,7 +51,7 @@ fn another_web_server() -> String {
 /// (FINDING-120), not as that server's body: a JSON error or an HTML page.
 fn assert_not_a_cairn_server(e: &SyncError) {
     let text = e.to_string();
-    assert!(text.contains("no Cairn sync server at this address") && text.contains("Check the URL"), "{text:?}");
+    assert!(text.contains("no TeXnotes sync server at this address") && text.contains("Check the URL"), "{text:?}");
     assert!(!text.contains('{') && !text.contains('<') && !text.contains("not found"), "the 404 body is shown: {text:?}");
 }
 
