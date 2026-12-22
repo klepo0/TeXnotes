@@ -289,9 +289,29 @@ impl<T: Wire> Wire for Guarded<T> {
     }
 }
 
+impl HttpTransport {
+    /// GET `path`. A GET changes nothing, so one that fails because the
+    /// connection was reset or closed is sent once more, on a new
+    /// connection: the agent reuses idle connections, and one to a server
+    /// that has since restarted is dead although it looked open.
+    fn get(&self, path: &str) -> Result<ureq::http::Response<ureq::Body>, SyncError> {
+        let call = || self.agent.get(&self.url(path)).header("Authorization", &self.auth()).call();
+        match call() {
+            Err(ureq::Error::Io(e)) if stale_connection(e.kind()) => call().map_err(net),
+            r => r.map_err(net),
+        }
+    }
+}
+
+/// Errors of a reused connection that the server closed meanwhile.
+fn stale_connection(kind: std::io::ErrorKind) -> bool {
+    use std::io::ErrorKind::*;
+    matches!(kind, ConnectionReset | ConnectionAborted | BrokenPipe | UnexpectedEof)
+}
+
 impl Transport for HttpTransport {
     fn get_vault(&self, vault: &str) -> Result<Option<VaultInfo>, SyncError> {
-        let mut r = self.agent.get(&self.url(&format!("/vaults/{vault}"))).header("Authorization", &self.auth()).call().map_err(net)?;
+        let mut r = self.get(&format!("/vaults/{vault}"))?;
         match r.status().as_u16() {
             200 => Ok(Some(r.body_mut().read_json().map_err(net)?)),
             // Only the server's own answer means it has no such vault. Any
@@ -331,12 +351,7 @@ impl Transport for HttpTransport {
         let max = self.max_body + RECORD_SLACK;
         let mut limit = limit.min(self.page.load(Ordering::Relaxed).saturating_mul(2)).max(1);
         loop {
-            let mut r = self
-                .agent
-                .get(&self.url(&format!("/vaults/{vault}/changes?since={since}&limit={limit}")))
-                .header("Authorization", &self.auth())
-                .call()
-                .map_err(net)?;
+            let mut r = self.get(&format!("/vaults/{vault}/changes?since={since}&limit={limit}"))?;
             match r.status().as_u16() {
                 200 => {}
                 404 => return Err(SyncError::NoSuchVault(vault.to_string())),
@@ -416,12 +431,7 @@ impl Transport for HttpTransport {
     }
 
     fn history(&self, vault: &str, file_id: &str) -> Result<Vec<HistoryEntry>, SyncError> {
-        let mut r = self
-            .agent
-            .get(&self.url(&format!("/vaults/{vault}/files/{file_id}/history")))
-            .header("Authorization", &self.auth())
-            .call()
-            .map_err(net)?;
+        let mut r = self.get(&format!("/vaults/{vault}/files/{file_id}/history"))?;
         match r.status().as_u16() {
             200 => Ok(r.body_mut().read_json().map_err(net)?),
             _ => Err(read_error(r)),
@@ -429,12 +439,7 @@ impl Transport for HttpTransport {
     }
 
     fn revision(&self, vault: &str, seq: u64) -> Result<RevisionBlob, SyncError> {
-        let mut r = self
-            .agent
-            .get(&self.url(&format!("/vaults/{vault}/revisions/{seq}")))
-            .header("Authorization", &self.auth())
-            .call()
-            .map_err(net)?;
+        let mut r = self.get(&format!("/vaults/{vault}/revisions/{seq}"))?;
         match r.status().as_u16() {
             200 => Ok(r.body_mut().with_config().limit(self.max_body + RECORD_SLACK).read_json().map_err(bad_body)?),
             _ => Err(read_error(r)),
@@ -481,6 +486,46 @@ mod tests {
         // the next page starts near the size that fitted
         t.changes("v", 7, 500).unwrap();
         assert_eq!(seen.lock().unwrap()[5..], [2, 1]);
+    }
+
+    /// A server that restarted while the agent kept an idle connection to it:
+    /// the next GET on that connection gets no answer. It is sent again on a
+    /// new connection, so sync reads the new server's answer (as the test
+    /// server_data_loss_is_recovered_by_reconnecting needs) instead of
+    /// failing with "connection reset".
+    #[test]
+    fn a_get_on_a_connection_the_server_dropped_is_sent_again() {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", l.local_addr().unwrap());
+        let conns = Arc::new(Mutex::new(0));
+        let conns2 = conns.clone();
+        std::thread::spawn(move || {
+            for (n, c) in l.incoming().enumerate() {
+                let Ok(mut c) = c else { return };
+                *conns2.lock().unwrap() += 1;
+                let mut r = BufReader::new(c.try_clone().unwrap());
+                // The first connection answers once and stays open (keep-alive),
+                // then reads the next request and closes without an answer.
+                let answers = if n == 0 { 1 } else { usize::MAX };
+                let mut done = 0;
+                loop {
+                    let mut line = String::new();
+                    if r.read_line(&mut line).unwrap_or(0) == 0 {
+                        break;
+                    }
+                    while r.read_line(&mut String::new()).unwrap_or(0) > 2 {}
+                    if done == answers {
+                        break; // dropped: the old server is gone
+                    }
+                    done += 1;
+                    let _ = write!(c, "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 2\r\n\r\n[]");
+                }
+            }
+        });
+        let t = HttpTransport::new(&url, "token");
+        assert!(t.history("v", "f").unwrap().is_empty());
+        assert!(t.history("v", "f").unwrap().is_empty());
+        assert_eq!(*conns.lock().unwrap(), 2);
     }
 
     /// An answer that does not parse (a proxy's page, say) is named in the
