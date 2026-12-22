@@ -43,7 +43,7 @@ const ALIASES: Record<string, string> = {
 };
 
 /** Theorem styles: plain kinds are set in italics. */
-const PLAIN = new Set(["theorem", "lemma", "proposition", "corollary", "conjecture", "claim", "hypothesis"]);
+export const PLAIN_KINDS = new Set(["theorem", "lemma", "proposition", "corollary", "conjecture", "claim", "hypothesis"]);
 
 /** Display maths environments KaTeX draws (multline is drawn as gather). */
 const MATH_ENVS = new Set([
@@ -383,7 +383,7 @@ function citation(state: StateInline, silent: boolean): boolean {
   if (src[end + 1] === "(" || src[end + 1] === "[") return false; // a link
   if (!silent) {
     const tok = state.push("tmd_cite", "", 0);
-    tok.meta = inner.split(";").map((part) => {
+    (tok as { meta: unknown }).meta = inner.split(";").map((part) => {
       const m = /^\s*(.*?)@([\p{L}\p{N}_][\p{L}\p{N}_:.\-/]*[\p{L}\p{N}_]|[\p{L}\p{N}_])\s*(?:,\s*(.*?))?\s*$/u.exec(part);
       return m ? { pre: m[1].trim(), key: m[2], post: (m[3] ?? "").trim() } : { pre: part.trim(), key: "", post: "" };
     });
@@ -498,7 +498,7 @@ function latexCommand(state: StateInline, silent: boolean): boolean {
         if (n) state.push("text", "", 0).content = ", ";
         const tok = state.push("tmd_ref", "", 0);
         tok.content = key;
-        tok.meta = { bare: name === "ref" || name === "eqref" || name === "pageref", eq: name === "eqref" };
+        (tok as { meta: unknown }).meta = { bare: name === "ref" || name === "eqref" || name === "pageref", eq: name === "eqref" };
       });
     }
     state.pos = g[1];
@@ -511,7 +511,7 @@ function latexCommand(state: StateInline, silent: boolean): boolean {
     if (!g) return false;
     if (!silent) {
       const keys = g[0].split(",").map((k) => k.trim()).filter(Boolean);
-      state.push("tmd_cite", "", 0).meta = keys.map((key, n) => ({ pre: "", key, post: n === keys.length - 1 && opt ? opt[0] : "" }));
+      (state.push("tmd_cite", "", 0) as { meta: unknown }).meta = keys.map((key, n) => ({ pre: "", key, post: n === keys.length - 1 && opt ? opt[0] : "" }));
     }
     state.pos = g[1];
     return true;
@@ -611,7 +611,7 @@ function mathBlock(state: StateBlock, startLine: number, endLine: number, silent
   else tex = tex.slice(open.length);
   const tok = state.push("math_block", "math", 0);
   tok.content = tex;
-  tok.meta = { env, label };
+  (tok as { meta: unknown }).meta = { env, label };
   tok.map = [startLine, line + 1];
   tok.block = true;
   state.line = line + 1;
@@ -672,7 +672,7 @@ function rawEnv(state: StateBlock, startLine: number, endLine: number, silent: b
   if (silent) return true;
   const tok = state.push("tmd_raw", "pre", 0);
   tok.content = state.getLines(startLine, line + 1, state.tShift[startLine], false).trimEnd();
-  tok.meta = { env: name };
+  (tok as { meta: unknown }).meta = { env: name };
   tok.map = [startLine, line + 1];
   tok.block = true;
   state.line = line + 1;
@@ -738,12 +738,12 @@ function theoremBlock(state: StateBlock, startLine: number, endLine: number, sil
   state.parentType = "container" as typeof state.parentType;
   state.lineMax = line;
   const o = state.push("tmd_block_open", "div", 1);
-  o.meta = open;
+  (o as { meta: unknown }).meta = open;
   o.block = true;
   o.map = [startLine, line];
   state.md.block.tokenize(state, startLine + 1, line);
   const c = state.push("tmd_block_close", "div", -1);
-  c.meta = open;
+  (c as { meta: unknown }).meta = open;
   c.block = true;
   state.parentType = oldParent;
   state.lineMax = oldLineMax;
@@ -793,17 +793,17 @@ function numberCore(state: CoreState) {
         num = secs.slice(0, level).join(".");
         if (level === 1) thm = 0;
       }
-      t.meta = { num, label };
+      (t as { meta: unknown }).meta = { num, label };
       if (label) tm.labels.set(label, { kind: "section", num: num || (numberSections ? "?" : inlineTextOf(toks[i + 1].content)) });
     } else if (t.type === "tmd_block_open") {
-      const open = t.meta as Opening;
+      const open = t.meta as unknown as Opening;
       const kind = kindOf(open.name);
       let num = "";
       if (kind && !open.name.endsWith("*")) {
         thm++;
         num = global ? String(thm) : `${secs[0]}.${thm}`;
       }
-      t.meta = { ...open, kind, num };
+      (t as { meta: unknown }).meta = { ...open, kind, num };
       if (kind && num) {
         // \label{...} in the block's own text counts too (not in nested blocks).
         const labels = open.label ? [open.label] : [];
@@ -817,8 +817,8 @@ function numberCore(state: CoreState) {
         for (const l of labels) tm.labels.set(l, { kind, num });
       }
     } else if (t.type === "math_block") {
-      const meta = t.meta as { env: string | null; label: string | null };
-      (t.meta as { prepared?: string }).prepared = prepareDisplay(t.content, meta.env, meta.label, tm);
+      const meta = t.meta as unknown as { env: string | null; label: string | null };
+      (t.meta as unknown as { prepared?: string }).prepared = prepareDisplay(t.content, meta.env, meta.label, tm);
     }
   }
 }
@@ -850,7 +850,7 @@ export function texmarkPlugin(md: MD) {
   md.renderer.rules.math_inline = (tokens, idx, _o, env) => renderTex(tokens[idx].content, false, macrosOf(env));
   md.renderer.rules.math_block = (tokens, idx, _o, env) => {
     const t = tokens[idx];
-    const meta = t.meta as { env: string | null; label: string | null; prepared?: string };
+    const meta = t.meta as unknown as { env: string | null; label: string | null; prepared?: string };
     const tex = meta.prepared ?? t.content;
     const ids = labelsIn(t.content).concat(meta.label ? [meta.label] : []);
     const anchors = ids.map((l) => `<span id="${escapeHtml(anchorId(l))}"></span>`).join("");
@@ -858,7 +858,7 @@ export function texmarkPlugin(md: MD) {
   };
   md.renderer.rules.tmd_raw = (tokens, idx) => {
     const t = tokens[idx];
-    const name = escapeHtml((t.meta as { env: string }).env);
+    const name = escapeHtml((t.meta as unknown as { env: string }).env);
     return `<div class="tmd-raw"><div class="tmd-raw-label">${name} (shown in the PDF)</div><pre><code>${escapeHtml(t.content)}</code></pre></div>\n`;
   };
   md.renderer.rules.tmd_anchor = (tokens, idx) => `<span class="tmd-anchor" id="${escapeHtml(anchorId(tokens[idx].content))}"></span>`;
@@ -872,7 +872,7 @@ export function texmarkPlugin(md: MD) {
     return `<a class="${cls}" href="#${escapeHtml(anchorId(key))}" data-ref="${escapeHtml(key)}" title="${escapeHtml(key)}">${escapeHtml(text)}</a>`;
   };
   md.renderer.rules.tmd_cite = (tokens, idx, _o, env) => {
-    const parts = tokens[idx].meta as { pre: string; key: string; post: string }[];
+    const parts = tokens[idx].meta as unknown as { pre: string; key: string; post: string }[];
     const labels = (env as { texmark?: TexmarkEnv }).texmark?.labels;
     // Labels in brackets are references, as texmark.js makes them \cref.
     if (parts.every((p) => p.key && labels?.has(p.key))) {
@@ -893,7 +893,7 @@ export function texmarkPlugin(md: MD) {
   };
   md.renderer.rules.tmd_block_open = (tokens, idx) => {
     const t = tokens[idx];
-    const meta = t.meta as Opening & { kind: string | null; num: string };
+    const meta = t.meta as unknown as Opening & { kind: string | null; num: string };
     const name = meta.name.replace(/\*$/, "");
     const id = meta.label ? ` id="${escapeHtml(anchorId(meta.label))}"` : "";
     const line = t.map ? ` data-line="${t.map[0]}"` : "";
@@ -902,13 +902,13 @@ export function texmarkPlugin(md: MD) {
       return `<div class="tmd-proof"${id}${line}><span class="tmd-head">${head}.</span> `;
     }
     if (!meta.kind) return `<div class="tmd-env tmd-env-${escapeHtml(name)}"${id}${line}>`;
-    const style = PLAIN.has(meta.kind) ? "plain" : meta.kind === "remark" || meta.kind === "note" ? "remark" : "definition";
+    const style = PLAIN_KINDS.has(meta.kind) ? "plain" : meta.kind === "remark" || meta.kind === "note" ? "remark" : "definition";
     const title = meta.title ? ` (${md.renderInline(meta.title, {})})` : "";
     const head = `${KINDS[meta.kind]}${meta.num ? " " + meta.num : ""}`;
     return `<div class="tmd-thm tmd-${style} tmd-kind-${meta.kind}"${id}${line}><span class="tmd-head">${head}${title}.</span> `;
   };
   md.renderer.rules.tmd_block_close = (tokens, idx) => {
-    const meta = tokens[idx].meta as Opening;
+    const meta = tokens[idx].meta as unknown as Opening;
     return "</div>\n";
   };
   md.renderer.rules.heading_open = (tokens, idx, opts, _env, self) => {
@@ -953,7 +953,7 @@ export function numberingOf(frontmatter: string | null): string | undefined {
  * date, abstract), or "" when it has none of them. Uses texmark.js's own
  * YAML reader, so it reads the frontmatter as Export does.
  */
-export function titleBlockHtml(frontmatter: string, md: MD, env: object): string {
+export function titleBlockHtml(frontmatter: string, md: MD, env: Record<string, unknown>): string {
   let meta: Record<string, unknown>;
   try {
     meta = texmark.parseFrontMatter(`---\n${frontmatter}\n---\n`);

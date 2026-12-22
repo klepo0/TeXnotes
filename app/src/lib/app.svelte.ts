@@ -20,6 +20,7 @@ import { commands, displayCombo, isMac as macPlatform } from "./commands";
 import { toggleWrap, toggleTask, insertWikilink } from "./editor/format";
 import { lineBreaksOf, textWithLineBreaks } from "./editor/lineBreaks";
 import { isMobile, isWindows, narrowQuery } from "./platform";
+import texmark from "./texmark/vendor/texmark.mjs";
 import { changes as heldChanges, wanted as heldWanted, wellFormed, TEXT_LIMIT, type Sent } from "./held";
 import type { SessionEndNews } from "./backend";
 import { PluginHost } from "./plugins";
@@ -1346,6 +1347,53 @@ class App {
   }
 
   /** Show a file or folder of the vault in the system's file manager. */
+  /** The open note as a LaTeX document (texmark.js), or null when no note is open. */
+  private activeLatex(): { path: string; latex: string } | null {
+    const tab = this.active;
+    if (!tab || tab.kind !== "note") return null;
+    return { path: tab.path, latex: texmark.toLatex(this.docOf(tab)) };
+  }
+
+  /** Export to LaTeX: the .tex next to the note. */
+  async exportLatex() {
+    const doc = this.activeLatex();
+    if (!doc) return;
+    try {
+      const to = await backend.exportLatex(doc.path, doc.latex);
+      this.toast(`Saved ${fileName(to)} next to the note.`);
+    } catch (e) {
+      this.toast(`Could not export ${fileName(doc.path)}: ${errorMessage(e)}`, "error");
+    }
+  }
+
+  private building = false;
+
+  /** Build PDF with the computer's LaTeX, then open it. */
+  async buildPdf() {
+    const doc = this.activeLatex();
+    if (!doc || this.building) return;
+    this.building = true;
+    const building = this.toast(`Building the PDF of ${displayName(doc.path)}…`, "info", 0);
+    try {
+      const r = await backend.buildPdf(doc.path, doc.latex);
+      if (!r.pdf) {
+        this.toast(`LaTeX could not build ${displayName(doc.path)}:\n${r.log}`, "error", 0);
+        return;
+      }
+      await this.refreshEntries();
+      try {
+        await backend.openExternally(r.pdf);
+      } catch {
+        this.toast(`Saved ${fileName(r.pdf)} next to the note.`);
+      }
+    } catch (e) {
+      this.toast(`Could not build the PDF: ${errorMessage(e)}`, "error", 0);
+    } finally {
+      building?.();
+      this.building = false;
+    }
+  }
+
   async revealInFileManager(path: string) {
     try {
       await backend.revealInFileManager(path);
@@ -1539,6 +1587,19 @@ class App {
         id: "note:reveal",
         name: "Reveal current note in file manager",
         run: () => void (this.active && this.revealInFileManager(this.active.path)),
+        available: () => this.active?.kind === "note" && !isMobile,
+      },
+      {
+        id: "texmark:export-latex",
+        name: "Export to LaTeX (.tex next to the note)",
+        run: () => void this.exportLatex(),
+        available: () => this.active?.kind === "note",
+      },
+      {
+        id: "texmark:build-pdf",
+        name: "Build PDF with LaTeX",
+        run: () => void this.buildPdf(),
+        defaultKeys: ["Mod+Shift+B"],
         available: () => this.active?.kind === "note" && !isMobile,
       },
       {

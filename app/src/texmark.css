@@ -204,3 +204,7 @@ a.tmd-ref.is-unresolved {
 .tmd-abstract > p:first-of-type {
   display: inline;
 }
+.cm-tmd-secnum {
+  color: var(--text-muted);
+  margin-right: 0.15em;
+}

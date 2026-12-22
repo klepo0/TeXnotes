@@ -111,6 +111,10 @@ export const backend = {
   /** What openExternally would do with the file, without opening it. */
   openExternallyCheck: (path: string) => invoke<"opens" | "type" | "linktype" | "executable" | "notfile" | "path">("open_externally_check", { path }),
   revealInFileManager: (path: string) => invoke<void>("reveal_in_file_manager", { path }),
+  /** Write `latex` as the .tex next to the note; returns its path. */
+  exportLatex: (path: string, latex: string) => invoke<string>("export_latex", { path, latex }),
+  /** Build the note's PDF with the computer's latexmk; the PDF goes next to the note. */
+  buildPdf: (path: string, latex: string) => invoke<{ pdf: string | null; log: string }>("build_pdf", { path, latex }),
   /** Store pasted or dropped bytes as a new file in `dir`; returns its vault path. */
   saveAttachment: (dir: string, name: string, bytes: Uint8Array) =>
     // Tauri cannot send raw bytes to a command on Android: base64 there.

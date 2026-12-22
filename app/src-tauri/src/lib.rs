@@ -19,6 +19,7 @@ mod listing;
 #[cfg(any(target_os = "android", test))]
 mod local_network;
 mod sync;
+mod texmark;
 #[cfg(desktop)]
 mod watcher;
 #[cfg(any(windows, test))]
@@ -211,6 +212,8 @@ pub fn run() {
             commands::graph,
             commands::note_info,
             commands::open_externally,
+            texmark::export_latex,
+            texmark::build_pdf,
             commands::open_externally_check,
             commands::reveal_in_file_manager,
             commands::sync_status,
