@@ -1,12 +1,12 @@
 <p align="center">
-  <img src="app/src-tauri/icons/icon.png" width="112" alt="TeXmark Notes logo: a page with a curly d">
+  <img src="app/src-tauri/icons/icon.png" width="112" alt="TeXnotes logo: a page with a curly d">
 </p>
 
-<h1 align="center">TeXmark Notes</h1>
+<h1 align="center">TeXnotes</h1>
 
-TeXmark Notes is a local-first notes app for mathematics, for Linux, Windows and Android. Notes are written in [TeXmark](https://github.com/klepo0/texmark), Markdown that is secretly LaTeX: `$x^2$` and `$$ … $$` are maths, `::: theorem` opens a theorem, `@thm:main` refers to it, and any LaTeX command still works. A notebook is an ordinary folder of `.tmd` (and `.md`) files, so you can open the same folder in VS Code, put it under Git, or back it up however you like. Sync between your devices is optional and end-to-end encrypted, through a small server you run yourself.
+TeXnotes is a local-first notes app for mathematics, for Linux, Windows and Android. Notes are written in [TeXmark](https://github.com/klepo0/texmark), Markdown that is secretly LaTeX: `$x^2$` and `$$ … $$` are maths, `::: theorem` opens a theorem, `@thm:main` refers to it, and any LaTeX command still works. A notebook is an ordinary folder of `.tmd` (and `.md`) files, so you can open the same folder in VS Code, put it under Git, or back it up however you like. Sync between your devices is optional and end-to-end encrypted, through a small server you run yourself.
 
-TeXmark Notes is based on [Cairn](https://github.com/lucas-pospor/cairn) by Lucas Pospor (MIT), and keeps its notebooks, links, graph, search, sync, plugins and Android app. What it adds is TeXmark:
+TeXnotes is based on [Cairn](https://github.com/lucas-pospor/cairn) by Lucas Pospor (MIT), and keeps its notebooks, links, graph, search, sync, plugins and Android app. What it adds is TeXmark:
 
 - **Maths everywhere.** KaTeX draws `$…$`, `\(…\)`, `$$…$$`, `\[…\]` and `equation`, `align`, `gather` and the other display environments, in the reading view and in Live Preview as you type. A note's `\newcommand`, `\renewcommand`, `\def` and `\DeclareMathOperator` work in all its formulas.
 - **Theorems, numbered like the PDF.** `::: theorem [Title] {#thm:x}` … `:::` (or `\begin{theorem}`) shows "Theorem 1.2 (Title)." Theorem kinds share one counter within the section, sections are numbered in `.tmd` notes, and labelled equations get (1), (2), … as LaTeX numbers them.

@@ -79,7 +79,7 @@
         </g>
       </svg>
       <div>
-        <h1>TeXmark Notes</h1>
+        <h1>TeXnotes</h1>
         <p class="muted">Your notes are plain Markdown files in a folder you choose.</p>
       </div>
     </div>
@@ -94,7 +94,7 @@
         <button class="btn" onclick={pickAndroidFolder} disabled={!!app.opening}><Icon name="folder" /> Open a folder from storage</button>
       </div>
       <p class="hint muted">
-        A notebook on this device is private to TeXmark Notes and syncs through your TeXmark Notes server. A folder from storage can also be
+        A notebook on this device is private to TeXnotes and syncs through your TeXnotes server. A folder from storage can also be
         opened by other apps, but large folders load more slowly.
       </p>
       {#if appVaults.length}

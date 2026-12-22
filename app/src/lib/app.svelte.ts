@@ -1336,7 +1336,7 @@ class App {
   /** Open a non-note file with the system's default app. */
   async openAttachment(path: string) {
     if (isMobile) {
-      this.toast(`${fileName(path)} is an attachment. On Android, TeXmark Notes cannot open attachments in other apps yet.`);
+      this.toast(`${fileName(path)} is an attachment. On Android, TeXnotes cannot open attachments in other apps yet.`);
       return;
     }
     try {

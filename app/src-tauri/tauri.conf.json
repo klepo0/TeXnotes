@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "TeXmark Notes",
+  "productName": "TeXnotes",
   "version": "1.5.0",
   "identifier": "app.texmark.notes",
   "build": {
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "TeXmark Notes",
+        "title": "TeXnotes",
         "width": 1280,
         "height": 820,
         "minWidth": 480,

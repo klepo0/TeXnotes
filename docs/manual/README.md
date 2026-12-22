@@ -1,8 +1,8 @@
-# TeXmark Notes manual
+# TeXnotes manual
 
-TeXmark Notes is a local-first notes app for mathematics, for Linux, Windows and Android. A notebook is an ordinary folder of `.tmd` and `.md` files, and the app reads and writes those files directly. Sync between your devices is optional and end-to-end encrypted, through a small server you run yourself.
+TeXnotes is a local-first notes app for mathematics, for Linux, Windows and Android. A notebook is an ordinary folder of `.tmd` and `.md` files, and the app reads and writes those files directly. Sync between your devices is optional and end-to-end encrypted, through a small server you run yourself.
 
-TeXmark Notes is based on [Cairn](https://github.com/lucas-pospor/cairn). The page on TeXmark is new; the other pages come from Cairn's manual, and where they say "Cairn" they mean this app.
+TeXnotes is based on [Cairn](https://github.com/lucas-pospor/cairn). The page on TeXmark is new; the other pages come from Cairn's manual, and where they say "Cairn" they mean this app.
 
 - [Writing in TeXmark](texmark.md): maths, theorems, references, numbering, Export to LaTeX and Build PDF.
 - [Getting started](getting-started.md): install Cairn and open a notebook.

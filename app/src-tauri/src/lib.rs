@@ -235,7 +235,7 @@ pub fn run() {
             session_end_ui::session_moved,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running TeXmark Notes");
+        .expect("error while running TeXnotes");
 }
 
 #[cfg(test)]
@@ -285,8 +285,8 @@ mod tests {
         let hooks = config.bundle.windows.nsis.and_then(|n| n.installer_hooks).expect("installerHooks is set");
         let text = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(hooks)).unwrap();
         assert!(text.contains("!define MUI_CUSTOMFUNCTION_GUIINIT CairnDropStaleUninstallEntry"));
-        assert!(text.contains(r"Software\Microsoft\Windows\CurrentVersion\Uninstall\TeXmark Notes"));
-        assert_eq!(config.product_name.as_deref(), Some("TeXmark Notes"), "the hooks spell out the product name in the key");
+        assert!(text.contains(r"Software\Microsoft\Windows\CurrentVersion\Uninstall\TeXnotes"));
+        assert_eq!(config.product_name.as_deref(), Some("TeXnotes"), "the hooks spell out the product name in the key");
     }
 
     /// A guard of the update hook in windows/hooks.nsh (CI runs the installer

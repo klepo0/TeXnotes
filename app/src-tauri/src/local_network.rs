@@ -114,10 +114,10 @@ pub fn answers(addrs: &[SocketAddr], wait: Duration) -> bool {
 pub fn denied_text(server: &str, can_ask: bool) -> String {
     let host = host(server).unwrap_or(server);
     if can_ask {
-        format!("{host} is on your local network, and TeXmark Notes needs the \"Nearby devices\" permission to connect to it. Press Sync now to allow it")
+        format!("{host} is on your local network, and TeXnotes needs the \"Nearby devices\" permission to connect to it. Press Sync now to allow it")
     } else {
         format!(
-            "{host} is on your local network, and TeXmark Notes is not allowed to connect to devices there. Allow \"Nearby devices\" for TeXmark Notes in Android settings (Apps > TeXmark Notes > Permissions), then sync again"
+            "{host} is on your local network, and TeXnotes is not allowed to connect to devices there. Allow \"Nearby devices\" for TeXnotes in Android settings (Apps > TeXnotes > Permissions), then sync again"
         )
     }
 }
@@ -125,7 +125,7 @@ pub fn denied_text(server: &str, can_ask: bool) -> String {
 /// Added to a timeout while Cairn lacks the permission: Android may count
 /// an address as local that [`is_local`] does not (a public IPv6 address on
 /// the phone's own network).
-pub const TIMEOUT_HINT: &str = "If the server is on your local network, allow \"Nearby devices\" for TeXmark Notes in Android settings (Apps > TeXmark Notes > Permissions)";
+pub const TIMEOUT_HINT: &str = "If the server is on your local network, allow \"Nearby devices\" for TeXnotes in Android settings (Apps > TeXnotes > Permissions)";
 
 #[cfg(test)]
 mod tests {

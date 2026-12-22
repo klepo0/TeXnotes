@@ -117,7 +117,7 @@ fn net(e: ureq::Error) -> SyncError {
         E::Http(_) | E::BadUri(_) => "the URL must start with https:// or http://".into(),
         E::HostNotFound => "no server with that name was found".into(),
         E::Timeout(_) => TIMED_OUT.into(),
-        E::Json(_) => "unexpected answer; is this a TeXmark Notes server?".into(),
+        E::Json(_) => "unexpected answer; is this a TeXnotes server?".into(),
         E::Io(io) => match io.kind() {
             K::ConnectionRefused => "connection refused; is the server running?".into(),
             K::TimedOut => TIMED_OUT.into(),
@@ -141,7 +141,7 @@ fn bad_body(e: ureq::Error) -> SyncError {
 /// parser's own text goes to the log.
 fn unexpected(e: serde_json::Error) -> SyncError {
     log::warn!("sync: the server's answer does not parse: {e}");
-    SyncError::Server("unexpected answer; is this a TeXmark Notes server?".into())
+    SyncError::Server("unexpected answer; is this a TeXnotes server?".into())
 }
 
 fn read_error(mut resp: ureq::http::Response<ureq::Body>) -> SyncError {
@@ -174,7 +174,7 @@ fn in_app_words(reason: &str) -> &str {
 /// so it is not shown. Kept to one line in the setup form, like the texts
 /// in [`net`], so its Connect button stays in view.
 fn not_cairn() -> SyncError {
-    SyncError::Server("there is no TeXmark Notes sync server at this address. Check the URL".into())
+    SyncError::Server("there is no TeXnotes sync server at this address. Check the URL".into())
 }
 
 fn megabytes(bytes: u64) -> String {
@@ -499,7 +499,7 @@ mod tests {
             }
         });
         let t = HttpTransport::new(&url, "token");
-        let plain = "server error: unexpected answer; is this a TeXmark Notes server?";
+        let plain = "server error: unexpected answer; is this a TeXnotes server?";
         assert_eq!(t.changes("v", 0, 500).unwrap_err().to_string(), plain);
         assert_eq!(t.revision("v", 1).unwrap_err().to_string(), plain);
     }

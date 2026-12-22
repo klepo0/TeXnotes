@@ -1,6 +1,6 @@
 # Writing in TeXmark
 
-Notes in TeXmark Notes are written in [TeXmark](https://github.com/klepo0/texmark): Markdown that is secretly LaTeX. A `.tmd` note is the body of a LaTeX document with no preamble, where Markdown shortcuts stand in for the boilerplate and every LaTeX command still works. The full format is in TeXmark's [SPEC.md](https://github.com/klepo0/texmark/blob/main/SPEC.md); this page says what the app shows and does with it.
+Notes in TeXnotes are written in [TeXmark](https://github.com/klepo0/texmark): Markdown that is secretly LaTeX. A `.tmd` note is the body of a LaTeX document with no preamble, where Markdown shortcuts stand in for the boilerplate and every LaTeX command still works. The full format is in TeXmark's [SPEC.md](https://github.com/klepo0/texmark/blob/main/SPEC.md); this page says what the app shows and does with it.
 
 New notes are `.tmd` files. Markdown notes (`.md`) open, link and sync as before, and their maths and theorem blocks are drawn too; only `.tmd` notes number their sections and show a title block. `[[Note]]` finds `Note.tmd` and `Note.md` alike. Today's note (Daily notes) opens an existing `.md` note of that date instead of making a `.tmd` one.
 
