@@ -67,58 +67,65 @@ afterEach(() => {
 
 describe("dailyPath", () => {
   it("names the note by the date, in the folder", () => {
-    expect(dailyPath(NOW, "", "")).toBe("2026-10-05.md");
-    expect(dailyPath(NOW, "", "YYYY-MM-DD")).toBe("2026-10-05.md");
-    expect(dailyPath(NOW, " Journal/ ", "dddd, MMMM Do YYYY")).toBe("Journal/Monday, October 5th 2026.md");
-    expect(dailyPath(NOW, "Journal", "YYYY/MM/YYYY-MM-DD")).toBe("Journal/2026/10/2026-10-05.md");
+    expect(dailyPath(NOW, "", "")).toBe("2026-10-05.tmd");
+    expect(dailyPath(NOW, "", "YYYY-MM-DD")).toBe("2026-10-05.tmd");
+    expect(dailyPath(NOW, " Journal/ ", "dddd, MMMM Do YYYY")).toBe("Journal/Monday, October 5th 2026.tmd");
+    expect(dailyPath(NOW, "Journal", "YYYY/MM/YYYY-MM-DD")).toBe("Journal/2026/10/2026-10-05.tmd");
   });
 });
 
 describe("Open today's note", () => {
-  it("is on by default, and makes YYYY-MM-DD.md in the vault root", async () => {
+  it("is on by default, and makes YYYY-MM-DD.tmd in the vault root", async () => {
     expect(pluginOn(dailyNotes)).toBe(true);
     const f = fakeHost({});
     await openToday(f.host);
-    expect(f.created).toEqual([["2026-10-05.md", ""]]);
-    expect(f.opened).toEqual(["2026-10-05.md"]);
+    expect(f.created).toEqual([["2026-10-05.tmd", ""]]);
+    expect(f.opened).toEqual(["2026-10-05.tmd"]);
     expect(f.toasts).toEqual([]);
   });
 
   it("opens today's note when it is there, without writing to it", async () => {
-    const f = fakeHost({ "2026-10-05.md": "Already written.\n" });
+    const f = fakeHost({ "2026-10-05.tmd": "Already written.\n" });
     await openToday(f.host);
     expect(f.created).toEqual([]);
-    expect(f.opened).toEqual(["2026-10-05.md"]);
-    expect(f.files["2026-10-05.md"]).toBe("Already written.\n");
+    expect(f.opened).toEqual(["2026-10-05.tmd"]);
+    expect(f.files["2026-10-05.tmd"]).toBe("Already written.\n");
   });
 
   it("opens a note that appeared since the file list was read, or whose name differs only in case", async () => {
     const f = fakeHost({});
     f.host.files = () => [];
-    f.files["2026-10-05.MD"] = "From another device.\n";
+    f.files["2026-10-05.TMD"] = "From another device.\n";
     await openToday(f.host);
     expect(f.created).toEqual([]);
-    expect(f.opened).toEqual(["2026-10-05.MD"]);
-    expect(f.files["2026-10-05.MD"]).toBe("From another device.\n");
+    expect(f.opened).toEqual(["2026-10-05.TMD"]);
+    expect(f.files["2026-10-05.TMD"]).toBe("From another device.\n");
+  });
+
+  it("opens today's Markdown note when there is one, instead of making a .tmd one", async () => {
+    const f = fakeHost({ "2026-10-05.md": "Written in Markdown.\n" });
+    await openToday(f.host);
+    expect(f.created).toEqual([]);
+    expect(f.opened).toEqual(["2026-10-05.md"]);
   });
 
   it("uses the folder, format and template set in Settings", async () => {
     setOption(dailyNotes, "folder", "Journal");
     setOption(dailyNotes, "format", "YYYY/MM/YYYY-MM-DD");
     setOption(dailyNotes, "template", "Templates/Day");
-    const f = fakeHost({ "Templates/Day.md": "# {{title}}\n{{date:dddd}} at {{time}}\n{{date}}\n" });
+    const f = fakeHost({ "Templates/Day.tmd": "# {{title}}\n{{date:dddd}} at {{time}}\n{{date}}\n" });
     await openToday(f.host);
-    expect(f.created).toEqual([["Journal/2026/10/2026-10-05.md", "# 2026-10-05\nMonday at 07:30\n2026-10-05\n"]]);
-    expect(f.opened).toEqual(["Journal/2026/10/2026-10-05.md"]);
+    expect(f.created).toEqual([["Journal/2026/10/2026-10-05.tmd", "# 2026-10-05\nMonday at 07:30\n2026-10-05\n"]]);
+    expect(f.opened).toEqual(["Journal/2026/10/2026-10-05.tmd"]);
   });
 
   it("fills {{date}} and {{time}} with the formats of the Templates plugin", async () => {
-    setOption(dailyNotes, "template", "Day.md");
+    setOption(dailyNotes, "template", "Day.tmd");
     setOption(templates, "dateFormat", "D MMMM YYYY");
     setOption(templates, "timeFormat", "h:mm A");
-    const f = fakeHost({ "Day.md": "{{date}}, {{time}}" });
+    const f = fakeHost({ "Day.tmd": "{{date}}, {{time}}" });
     await openToday(f.host);
-    expect(f.created).toEqual([["2026-10-05.md", "5 October 2026, 7:30 AM"]]);
+    expect(f.created).toEqual([["2026-10-05.tmd", "5 October 2026, 7:30 AM"]]);
   });
 
   it("creates nothing when the template cannot be read", async () => {
@@ -127,7 +134,7 @@ describe("Open today's note", () => {
     await openToday(f.host);
     expect(f.created).toEqual([]);
     expect(f.opened).toEqual([]);
-    expect(f.toasts).toEqual(["Could not read the daily note template Templates/Gone.md: Not found: Templates/Gone.md"]);
+    expect(f.toasts).toEqual(["Could not read the daily note template Templates/Gone.tmd: Not found: Templates/Gone.tmd"]);
   });
 
   it("creates nothing when the format makes a name that cannot be a file name", async () => {
@@ -136,24 +143,24 @@ describe("Open today's note", () => {
     await openToday(f.host);
     expect(f.created).toEqual([]);
     expect(f.toasts).toEqual([
-      'Today\'s note cannot be called 2026-10-05 07:30.md: "2026-10-05 07:30.md" contains :, which names cannot contain. Change it in Settings > Core plugins.',
+      'Today\'s note cannot be called 2026-10-05 07:30.tmd: "2026-10-05 07:30.tmd" contains :, which names cannot contain. Change it in Settings > Core plugins.',
     ]);
   });
 });
 
 describe("Settings examples", () => {
   const [folder, format, template] = dailyNotes.options;
-  const { host } = fakeHost({ "Templates/Day.md": "" });
+  const { host } = fakeHost({ "Templates/Day.tmd": "" });
   const get = (values: Record<string, string>) => (key: string) => values[key] ?? "";
 
   it("shows where today's note goes, with the folder as it is in Settings", () => {
-    expect(format.check?.("YYYY-MM-DD", host, get({}))).toEqual({ example: "Today's note: 2026-10-05.md" });
-    expect(format.check?.("", host, get({ folder: "Journal" }))).toEqual({ example: "Today's note: Journal/2026-10-05.md" });
-    expect(format.check?.("gggg/[W]ww/ddd", host, get({ folder: "Log" }))).toEqual({ example: "Today's note: Log/2026/W41/Mon.md" });
+    expect(format.check?.("YYYY-MM-DD", host, get({}))).toEqual({ example: "Today's note: 2026-10-05.tmd" });
+    expect(format.check?.("", host, get({ folder: "Journal" }))).toEqual({ example: "Today's note: Journal/2026-10-05.tmd" });
+    expect(format.check?.("gggg/[W]ww/ddd", host, get({ folder: "Log" }))).toEqual({ example: "Today's note: Log/2026/W41/Mon.tmd" });
   });
 
   it("says why a name is not valid", () => {
-    expect(format.check?.("HH:mm", host, get({}))).toEqual({ problem: 'Not a valid name: "07:30.md" contains :, which names cannot contain.' });
+    expect(format.check?.("HH:mm", host, get({}))).toEqual({ problem: 'Not a valid name: "07:30.tmd" contains :, which names cannot contain.' });
     expect(format.check?.("[.]YYYY", host, get({}))?.problem).toMatch(/starts with a dot/);
     expect(folder.check?.(".journal", host, get({}))?.problem).toMatch(/starts with a dot/);
     expect(folder.check?.("", host, get({}))).toEqual({});
@@ -163,6 +170,6 @@ describe("Settings examples", () => {
   it("says when the template is not there", () => {
     expect(template.check?.("", host, get({}))).toEqual({});
     expect(template.check?.("Templates/Day", host, get({}))).toEqual({});
-    expect(template.check?.("Templates/Night", host, get({}))).toEqual({ problem: "There is no note at Templates/Night.md." });
+    expect(template.check?.("Templates/Night", host, get({}))).toEqual({ problem: "There is no note at Templates/Night.tmd." });
   });
 });

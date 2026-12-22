@@ -26,9 +26,9 @@ export function linkKeyForTarget(target: string): string {
   return stripNoteExt(fileName(target.replace(/\/+$/, "")).normalize("NFC").toLowerCase());
 }
 
-/** Lowercase link text without a trailing `.md` or `.markdown`. */
+/** Lowercase link text without a trailing `.tmd`, `.md` or `.markdown`. */
 function stripNoteExt(lower: string): string {
-  return lower.replace(/\.(md|markdown)$/, "");
+  return lower.replace(/\.(tmd|md|markdown)$/, "");
 }
 
 /** Order by code points, like Rust strings (`<` compares UTF-16 units). */

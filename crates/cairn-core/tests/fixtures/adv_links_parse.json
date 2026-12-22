@@ -374,13 +374,7 @@
       "hasFrontmatter": false,
       "md": [],
       "src": "$$\n[[Math]]\n$$",
-      "wiki": [
-        {
-          "embed": false,
-          "subpath": null,
-          "target": "Math"
-        }
-      ]
+      "wiki": []
     },
     {
       "bodyStart": 0,
@@ -390,13 +384,7 @@
       "hasFrontmatter": false,
       "md": [],
       "src": "%% [[Comment]] %%",
-      "wiki": [
-        {
-          "embed": false,
-          "subpath": null,
-          "target": "Comment"
-        }
-      ]
+      "wiki": []
     },
     {
       "bodyStart": 0,

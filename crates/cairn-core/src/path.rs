@@ -87,7 +87,7 @@ pub fn extension(p: &str) -> Option<String> {
 }
 
 pub fn is_markdown(p: &str) -> bool {
-    matches!(extension(p).as_deref(), Some("md") | Some("markdown"))
+    matches!(extension(p).as_deref(), Some("tmd") | Some("md") | Some("markdown"))
 }
 
 /// Join a folder and a name. `join("", "a")` is `"a"`.
@@ -237,9 +237,13 @@ pub fn link_key_for_target(target: &str) -> String {
     strip_note_ext(&lower).to_string()
 }
 
-/// Lowercase link text without a trailing `.md` or `.markdown`.
+/// Lowercase link text without a trailing `.tmd`, `.md` or `.markdown`.
 pub fn strip_note_ext(lower: &str) -> &str {
-    lower.strip_suffix(".md").or_else(|| lower.strip_suffix(".markdown")).unwrap_or(lower)
+    lower
+        .strip_suffix(".tmd")
+        .or_else(|| lower.strip_suffix(".md"))
+        .or_else(|| lower.strip_suffix(".markdown"))
+        .unwrap_or(lower)
 }
 
 #[cfg(test)]
@@ -277,6 +281,8 @@ mod tests {
         assert_eq!(stem(".hidden"), ".hidden");
         assert_eq!(extension("x/Y.MD").as_deref(), Some("md"));
         assert!(is_markdown("x.Md"));
+        assert!(is_markdown("x.tmd"));
+        assert!(is_markdown("x.TMD"));
         assert!(!is_markdown("x.png"));
         assert!(is_hidden(".cairn/settings.json"));
         assert!(is_hidden("a/.git/x"));

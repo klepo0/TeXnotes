@@ -21,9 +21,21 @@ export function extension(p: string): string {
   return i <= 0 ? "" : name.slice(i + 1).toLowerCase();
 }
 
+/** Notes: TeXmark (.tmd) and Markdown (.md, .markdown) files. */
 export function isMarkdown(p: string): boolean {
   const e = extension(p);
-  return e === "md" || e === "markdown";
+  return e === "tmd" || e === "md" || e === "markdown";
+}
+
+/** Extension of new notes. */
+export const NOTE_EXT = "tmd";
+
+/** True if `name` ends in a note extension. */
+export const NOTE_EXT_RE = /\.(tmd|md|markdown)$/i;
+
+/** True for TeXmark files. */
+export function isTexmark(p: string): boolean {
+  return extension(p) === "tmd";
 }
 
 /** True if any component starts with "." (dotfiles, `.cairn/`, `.git/`,
@@ -49,7 +61,7 @@ export function rebase(p: string, from: string, to: string): string {
   return p === from ? to : join(to, p.slice(from.length + 1));
 }
 
-/** Display name: notes without ".md", other files with their extension. */
+/** Display name: notes without ".tmd" or ".md", other files with their extension. */
 export function displayName(p: string): string {
   return isMarkdown(p) ? stem(p) : fileName(p);
 }

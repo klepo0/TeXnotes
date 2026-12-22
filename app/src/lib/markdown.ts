@@ -9,7 +9,8 @@ type StateInline = Parameters<Parameters<MD["inline"]["ruler"]["push"]>[1]>[0];
 type CoreState = Parameters<Parameters<MD["core"]["ruler"]["push"]>[1]>[0];
 import { splitWikilink, type LinkIndex } from "./links";
 import { vaultUrl } from "./backend";
-import { AUDIO_EXTS, IMAGE_EXTS, VIDEO_EXTS, extension, parent, resolveRelative } from "./paths";
+import { AUDIO_EXTS, IMAGE_EXTS, VIDEO_EXTS, extension, isTexmark, parent, resolveRelative } from "./paths";
+import { footnotesHtml, numberingOf, texmarkEnv, texmarkPlugin, titleBlockHtml } from "./texmark/render";
 
 export interface RenderContext {
   links: LinkIndex | null;
@@ -146,7 +147,7 @@ function taskListPlugin(md: MD) {
 }
 
 const md = new MarkdownIt({ html: true, linkify: true, typographer: false, breaks: false });
-md.use(wikilinkPlugin).use(tagPlugin).use(taskListPlugin);
+md.use(texmarkPlugin).use(wikilinkPlugin).use(tagPlugin).use(taskListPlugin);
 
 /**
  * YAML frontmatter at the top of a note: an optional BOM, a `---` line, then
@@ -237,7 +238,7 @@ export function headingsOf(src: string): { level: number; text: string; line: nu
 }
 
 const PURIFY_OPTS = {
-  ADD_ATTR: ["data-href", "data-tag", "data-target", "data-subpath", "data-path", "target"],
+  ADD_ATTR: ["data-href", "data-tag", "data-target", "data-subpath", "data-path", "data-ref", "data-line", "target"],
   ALLOWED_URI_REGEXP: /^(?:(?:https?|mailto|tel|vault):|[^a-z]|[a-z+.-]+(?:[^a-z+.\-:]|$))/i,
   FORBID_TAGS: ["style", "script", "iframe", "form"],
 };
@@ -245,9 +246,13 @@ const PURIFY_OPTS = {
 /** Render without sanitizing (used in tests). */
 export function renderUnsafe(src: string, ctx: RenderContext = { links: null }): string {
   const { body, frontmatter } = stripFrontmatter(src);
-  const html = md.render(body, { ...ctx });
+  const env = { ...ctx, ...texmarkEnv(body, numberingOf(frontmatter), isTexmark(ctx.sourcePath ?? "")) };
+  const html = md.render(body, env) + footnotesHtml(env);
   // An empty block has nothing to show: Live Preview's empty box is only there to be clicked into.
   if (!ctx.properties || !frontmatter?.trim()) return html;
+  // A paper-like note (title, author, abstract) gets its title block, the rest the properties box.
+  const title = isTexmark(ctx.sourcePath ?? "") ? titleBlockHtml(frontmatter, md, env) : "";
+  if (title) return `${title}${html}`;
   return `<div class="md-props">${propertiesHtml(frontmatter)}</div>${html}`;
 }
 

@@ -12,7 +12,7 @@ import { templateEdit } from "./frontmatter";
 import { buildTree } from "./tree";
 import { noteExtensions, livePreviewExtension, diskChange, refreshLinks, linkAtCursor, type EditorHooks } from "./editor/setup";
 import { refreshEmbeds } from "./editor/livePreview";
-import { displayName, isImage, isInside, isMarkdown, isSameOrInside, join, parent, rebase, fileName, resolveRelative } from "./paths";
+import { NOTE_EXT, NOTE_EXT_RE, displayName, extension, isImage, isInside, isMarkdown, isSameOrInside, join, parent, rebase, fileName, resolveRelative } from "./paths";
 import { openTarget } from "./opening";
 import { errorMessage, isCoreError, type Change, type FileStat, type LinkKind, type NoteAliases, type SyncStatus, type VaultInfo } from "./types";
 import { FONT_NAMES, settings } from "./settings.svelte";
@@ -213,7 +213,7 @@ class App {
       await this.refreshEntries();
     },
     openNote: (path, newTab = false) => this.openNote(path, { newTab }),
-    uniquePath: (dir, base) => backend.uniquePath(dir, base, "md"),
+    uniquePath: (dir, base) => backend.uniquePath(dir, base, NOTE_EXT),
     toast: (m, kind) => this.toast(m, kind),
     now: () => new Date(),
     random: () => Math.random(),
@@ -1279,7 +1279,7 @@ class App {
     // relative to the linking note's folder.
     let path = target.replace(/\\/g, "/").replace(/^\/+/, "").normalize("NFC");
     if (path.split("/").some((s) => s === "." || s === "..")) path = resolveRelative(parent(source), path) ?? path;
-    if (!/\.(md|markdown)$/i.test(path)) path += ".md";
+    if (!NOTE_EXT_RE.test(path)) path += `.${NOTE_EXT}`;
     try {
       await backend.createNote(path, "");
       await this.openNote(path, { newTab });
@@ -1375,7 +1375,7 @@ class App {
         const path = await backend.saveAttachment(folder, name, bytes);
         const sameName = this.entries.some((e) => e.kind === "file" && fileName(e.path) === fileName(path) && e.path !== path);
         const text = sameName ? path : fileName(path);
-        parts.push(isMarkdown(path) ? `[[${text.replace(/\.md$/i, "")}]]` : `![[${text}]]`);
+        parts.push(isMarkdown(path) ? `[[${text.replace(NOTE_EXT_RE, "")}]]` : `![[${text}]]`);
       } catch (e) {
         this.toast(`Could not save ${name}: ${errorMessage(e)}`, "error");
       }
@@ -1592,7 +1592,7 @@ class App {
       const name = await this.prompt({ title: "New note", value: "Untitled", okLabel: "Create" });
       if (!name) return;
       try {
-        const path = await backend.uniquePath(dir, name.trim().replace(/\.md$/i, ""), "md");
+        const path = await backend.uniquePath(dir, name.trim().replace(NOTE_EXT_RE, ""), NOTE_EXT);
         await backend.createNote(path, "");
         await this.refreshEntries();
         await this.openNote(path, { newTab: opts.newTab });
@@ -1603,7 +1603,7 @@ class App {
       return;
     }
     try {
-      const path = await backend.uniquePath(dir, "Untitled", "md");
+      const path = await backend.uniquePath(dir, "Untitled", NOTE_EXT);
       await backend.createNote(path, "");
       if (dir) this.expanded.add(dir);
       await this.refreshEntries();
@@ -1618,7 +1618,7 @@ class App {
   async createNoteNamed(name: string, opts: { newTab?: boolean } = {}) {
     let path = name.trim().replace(/\\/g, "/").replace(/^\/+/, "");
     if (!path) return;
-    if (!/\.md$/i.test(path)) path += ".md";
+    if (!NOTE_EXT_RE.test(path)) path += `.${NOTE_EXT}`;
     try {
       await backend.createNote(path, "");
       await this.refreshEntries();
@@ -1673,7 +1673,8 @@ class App {
       this.toast(errorMessage({ kind: "invalidName", detail: name }), "error");
       return;
     }
-    if (entry.kind === "file" && isMarkdown(from) && !/\.(md|markdown)$/i.test(name)) name += ".md";
+    // A renamed note keeps its own extension (.tmd or .md) unless a note extension is typed.
+    if (entry.kind === "file" && isMarkdown(from) && !NOTE_EXT_RE.test(name)) name += `.${extension(from)}`;
     const to = join(parent(from), name);
     if (to === from) return;
     await this.move(from, to);
