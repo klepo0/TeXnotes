@@ -3,8 +3,19 @@
 // Run: cd app && npx vitest run src/lib/corePlugins/files.test.ts
 
 import { describe, expect, it, vi } from "vitest";
-import { cleanFolder, createOrOpen, noteOption, notePath, notePathProblem, notesIn } from "./files";
+import { cleanFolder, createOrOpen, noteOption, notePath, notePathProblem, notesIn, templateNote } from "./files";
 import type { CoreHost } from "./core";
+
+describe("template options", () => {
+  it("find a template from before TeXmark when written without an extension", () => {
+    const files = ["Templates/Day.md", "Templates/Week.tmd"];
+    expect(templateNote("Templates/Day", files)).toBe("Templates/Day.md");
+    expect(templateNote("Templates/Week", files)).toBe("Templates/Week.tmd");
+    expect(templateNote("Templates/Day.tmd", files)).toBe("Templates/Day.tmd");
+    expect(templateNote("Templates/None", files)).toBe("Templates/None.tmd");
+    expect(templateNote("", files)).toBe("");
+  });
+});
 
 describe("paths", () => {
   it("cleans a folder option", () => {

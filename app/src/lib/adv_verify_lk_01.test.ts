@@ -30,3 +30,11 @@ describe("FINDING-035 (TypeScript LinkIndex)", () => {
     expect(html).not.toContain("is-unresolved");
   });
 });
+
+describe("TeXmark notes in the TypeScript LinkIndex", () => {
+  it("resolves folder-qualified links to .tmd notes and keeps same-named notes apart", () => {
+    const tidx = new LinkIndex([f("a/Heat.tmd"), f("b/Heat.tmd"), f("src.tmd")]);
+    expect(tidx.resolve("a/Heat", "src.tmd")).toBe("a/Heat.tmd");
+    expect(tidx.resolve("b/Heat.tmd", "src.tmd")).toBe("b/Heat.tmd");
+  });
+});

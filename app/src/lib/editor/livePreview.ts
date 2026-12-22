@@ -588,7 +588,7 @@ function blocksIn(
   const fm = from === 0 ? frontmatter(doc) : null;
   if (fm && !rangeTouchesLines(state, 0, fm.to, active)) {
     decos.push(
-      Decoration.replace({ widget: new HtmlBlockWidget(frontmatterHtml(fm.yaml, hooks.notePath()), "cm-lp-props", 1), block: true }).range(0, fm.to),
+      Decoration.replace({ widget: new HtmlBlockWidget(frontmatterHtml(fm.yaml, hooks.notePath(), doc.sliceString(fm.to)), "cm-lp-props", 1), block: true }).range(0, fm.to),
     );
   }
 

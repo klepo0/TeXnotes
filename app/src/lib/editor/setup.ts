@@ -339,7 +339,7 @@ function wikilinkCompletion(hooks: EditorHooks) {
         label: f.name,
         // An alias names its note, as Obsidian's curved arrow does.
         detail: f.alias !== undefined ? `↪ ${displayName(f.path)}` : parent(f.path) || undefined,
-        type: /\.(md|markdown)$/i.test(f.path) ? "text" : "variable",
+        type: /\.(tmd|md|markdown)$/i.test(f.path) ? "text" : "variable",
         apply: (view, _c, aFrom, aTo) => {
           const after = view.state.sliceDoc(aTo, aTo + 2);
           const closing = after === "]]" ? "" : "]]";

@@ -64,7 +64,7 @@ async function insertTemplate(host: CoreHost) {
   const chosen = await host.choose(
     "Insert template",
     // By path in the folder, so two templates with the same name in subfolders are told apart.
-    list.map((p) => ({ value: p, label: p.slice(folder.length + 1).replace(/\.(md|markdown)$/i, "") })),
+    list.map((p) => ({ value: p, label: p.slice(folder.length + 1).replace(/\.(tmd|md|markdown)$/i, "") })),
   );
   if (!chosen) return;
   let text: string;

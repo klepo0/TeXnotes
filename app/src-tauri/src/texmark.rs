@@ -205,7 +205,9 @@ pub fn log_tail(log: &str, n: usize) -> String {
 
 fn run_latexmk(build: &Path, tex: &Path, cwd: &Path) -> std::io::Result<std::process::Output> {
     let mut cmd = Command::new("latexmk");
-    cmd.arg("-pdf")
+    // -norc: never run a latexmkrc (Perl) that a notebook from elsewhere could carry.
+    cmd.arg("-norc")
+        .arg("-pdf")
         .arg("-interaction=nonstopmode")
         .arg("-halt-on-error")
         .arg("-file-line-error")

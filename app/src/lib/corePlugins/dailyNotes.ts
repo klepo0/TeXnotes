@@ -5,7 +5,7 @@
 import { errorMessage } from "../types";
 import { option, type CoreHost, type CorePlugin } from "./core";
 import { formatDate } from "./dates";
-import { createOrOpen, existingNote, folderCheck, noteOption, notePath, notePathProblem, templateCheck } from "./files";
+import { createOrOpen, existingNote, folderCheck, notePath, notePathProblem, templateCheck, templateNote } from "./files";
 import { fillTemplate, templateValues } from "./templates";
 
 export const DEFAULT_FORMAT = "YYYY-MM-DD";
@@ -22,7 +22,7 @@ async function openToday(host: CoreHost) {
   const there = existingNote(host.files(), path);
   if (there) return host.openNote(there);
   let content = "";
-  const template = noteOption(option(dailyNotes, "template"));
+  const template = templateNote(option(dailyNotes, "template"), host.files());
   if (template) {
     try {
       content = fillTemplate(await host.readNote(template), templateValues(host, path));

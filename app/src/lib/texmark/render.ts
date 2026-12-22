@@ -109,7 +109,11 @@ function optional(s: string, i: number): [string, number] | null {
  */
 export function collectMacros(src: string): Record<string, string> {
   const macros: Record<string, string> = {};
-  const text = src.replace(/```[\s\S]*?```/g, "").replace(/(^|[^\\\d])%.*$/gm, "$1");
+  const text = src
+    // Code: fenced blocks (``` or ~~~, closed by a fence as long), then inline code spans.
+    .replace(/^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^ {0,3}\1[`~]*[ \t]*$|(?![\s\S]))/gm, "")
+    .replace(/(`+)(?!`)[\s\S]*?[^`]\1(?!`)/g, "")
+    .replace(/(^|[^\\\d])%.*$/gm, "$1");
   const re = /\\(newcommand|renewcommand|providecommand|DeclareMathOperator)(\*?)|\\def\s*(\\[A-Za-z@]+)((?:#\d)*)/g;
   let m: RegExpExecArray | null;
   while ((m = re.exec(text))) {
@@ -221,7 +225,8 @@ function rows(body: string): string[] {
   return out;
 }
 
-const NUMBERED_ROWS = new Set(["align", "gather", "multline", "flalign", "alignat", "eqnarray"]);
+/** Environments that number each row; multline has one number for the whole. */
+const NUMBERED_ROWS = new Set(["align", "gather", "flalign", "alignat", "eqnarray"]);
 
 /**
  * Turns display maths into something KaTeX draws, with \tag{n} on each
@@ -235,15 +240,23 @@ function prepareDisplay(tex: string, env: string | null, explicitLabel: string |
     for (const l of labels) state.labels.set(l, { kind: "equation", num: `(${n})` });
     return `${strip(row)}\\tag{${n}}`;
   };
+  /** A row with its own \tag{..}: its labels get that tag, as \eqref shows it. */
+  const ownTag = (row: string, labels: string[]) => {
+    const t = /\\tag(\*?)\s*\{([^}]*)\}/.exec(row);
+    if (!t) return null;
+    for (const l of labels) state.labels.set(l, { kind: "equation", num: t[1] ? t[2] : `(${t[2]})` });
+    return strip(row);
+  };
   if (!env) {
     // $$...$$ or \[...\]: numbered only when labelled.
     const labels = labelsIn(tex);
     if (explicitLabel) labels.push(explicitLabel);
-    return labels.length && !/\\tag\b/.test(tex) ? tag(tex, labels) : strip(tex);
+    return ownTag(tex, labels) ?? (labels.length ? tag(tex, labels) : strip(tex));
   }
   const base = env.replace(/\*$/, "");
   const starred = env.endsWith("*") || base === "displaymath" || base === "math";
-  const m = /^\\begin\{[^}]+\}(\{[^}]*\})?([\s\S]*?)\\end\{[^}]+\}\s*$/.exec(tex.trim());
+  // Only alignat takes an argument (its column count); elsewhere a leading {..} is maths.
+  const m = base === "alignat" ? /^\\begin\{[^}]+\}(\{[^}]*\})?([\s\S]*?)\\end\{[^}]+\}\s*$/.exec(tex.trim()) : /^\\begin\{[^}]+\}()([\s\S]*?)\\end\{[^}]+\}\s*$/.exec(tex.trim());
   const arg = m?.[1] ?? "";
   const inner = m ? m[2] : tex;
   const kenv = base === "multline" ? "gather" : base === "eqnarray" ? "align" : base === "displaymath" || base === "math" ? null : base;
@@ -254,13 +267,13 @@ function prepareDisplay(tex: string, env: string | null, explicitLabel: string |
     body = rows(inner)
       .map((r, i, all) => {
         const blank = i === all.length - 1 && !r.trim();
-        if (blank || /\\(nonumber|notag)\b/.test(r) || /\\tag\b/.test(r)) return strip(r);
-        return tag(r, labelsIn(r));
+        if (blank || /\\(nonumber|notag)\b/.test(r)) return strip(r);
+        return ownTag(r, labelsIn(r)) ?? tag(r, labelsIn(r));
       })
       .join("\\\\");
   } else {
-    // equation: one number
-    body = /\\(nonumber|notag)\b/.test(inner) || /\\tag\b/.test(inner) ? strip(inner) : tag(inner, labelsIn(inner));
+    // equation and multline: one number
+    body = /\\(nonumber|notag)\b/.test(inner) ? strip(inner) : ownTag(inner, labelsIn(inner)) ?? tag(inner, labelsIn(inner));
   }
   if (!kenv) return body;
   return `\\begin{${kenv}*}${base === "alignat" ? arg : ""}${body}\\end{${kenv}*}`;
@@ -778,7 +791,8 @@ function headingAttrs(inline: Token): { label: string | null; unnumbered: boolea
 function numberCore(state: CoreState) {
   const env = state.env as { texmark?: TexmarkEnv; texmarkNumbering?: string; texmarkSections?: boolean };
   const tm = env.texmark;
-  if (!tm) return;
+  // A title rendered on its own (renderInline) must not count again.
+  if (!tm || state.inlineMode) return;
   // Plain Markdown notes keep their headings as written, and count theorems through the note.
   const numberSections = env.texmarkSections === true;
   const global = env.texmarkNumbering === "global" || !numberSections;
@@ -798,7 +812,7 @@ function numberCore(state: CoreState) {
         secs[level - 1]++;
         for (let k = level; k < secs.length; k++) secs[k] = 0;
         num = secs.slice(0, level).join(".");
-        if (level === 1) thm = 0;
+        if (level === 1 && !global) thm = 0;
       }
       (t as { meta: unknown }).meta = { num, label };
       if (label) tm.labels.set(label, { kind: "section", num: num || (numberSections ? "?" : inlineTextOf(toks[i + 1].content)) });
@@ -881,36 +895,42 @@ export function texmarkPlugin(md: MD) {
   md.renderer.rules.tmd_cite = (tokens, idx, _o, env) => {
     const parts = tokens[idx].meta as unknown as { pre: string; key: string; post: string }[];
     const labels = (env as { texmark?: TexmarkEnv }).texmark?.labels;
-    // Labels in brackets are references, as texmark.js makes them \cref.
-    if (parts.every((p) => p.key && labels?.has(p.key))) {
-      return parts
-        .map((p) => {
-          const info = labels!.get(p.key)!;
-          return `${p.pre ? escapeHtml(p.pre) + " " : ""}<a class="tmd-ref" href="#${escapeHtml(anchorId(p.key))}" data-ref="${escapeHtml(p.key)}">${escapeHtml(refText(info))}</a>${p.post ? ", " + escapeHtml(p.post) : ""}`;
-        })
-        .join("; ");
-    }
-    const pre = parts[0]?.pre ? escapeHtml(parts[0].pre) + " " : "";
-    const keys = parts.map((p) => `<span class="tmd-cite-key">${escapeHtml(p.key)}</span>${p.post ? ", " + escapeHtml(p.post) : ""}`).join("; ");
-    return `${pre}<span class="tmd-cite" title="Citation">[${keys}]</span>`;
+    // Each part on its own, as texmark.js decides \cref or \cite: a label of
+    // the note, or any key with a colon, is a reference; the rest citations.
+    const isRef = (key: string) => !!key && (labels?.has(key) || key.includes(":"));
+    const ref = (p: { pre: string; key: string; post: string }) => {
+      const info = labels?.get(p.key);
+      const cls = info ? "tmd-ref" : "tmd-ref is-unresolved";
+      const link = `<a class="${cls}" href="#${escapeHtml(anchorId(p.key))}" data-ref="${escapeHtml(p.key)}" title="${escapeHtml(p.key)}">${escapeHtml(info ? refText(info) : "??")}</a>`;
+      return `${p.pre ? escapeHtml(p.pre) + " " : ""}${link}${p.post ? ", " + escapeHtml(p.post) : ""}`;
+    };
+    const cites = (ps: { pre: string; key: string; post: string }[]) => {
+      const pre = ps[0]?.pre ? escapeHtml(ps[0].pre) + " " : "";
+      const keys = ps.map((p) => `<span class="tmd-cite-key">${escapeHtml(p.key)}</span>${p.post ? ", " + escapeHtml(p.post) : ""}`).join("; ");
+      return `${pre}<span class="tmd-cite" title="Citation">[${keys}]</span>`;
+    };
+    if (parts.every((p) => isRef(p.key))) return parts.map(ref).join("; ");
+    if (!parts.some((p) => isRef(p.key))) return cites(parts);
+    return parts.map((p) => (isRef(p.key) ? ref(p) : cites([p]))).join(", ");
   };
   md.renderer.rules.tmd_fnref = (tokens, idx) => {
     const n = tokens[idx].content;
     return `<sup class="tmd-fnref"><a href="#tmd-fn-${n}" id="tmd-fnref-${n}">${n}</a></sup>`;
   };
-  md.renderer.rules.tmd_block_open = (tokens, idx) => {
+  // Titles are rendered with the note's env (its macros and labels); numbering skips inline renders.
+  md.renderer.rules.tmd_block_open = (tokens, idx, _o, env) => {
     const t = tokens[idx];
     const meta = t.meta as unknown as Opening & { kind: string | null; num: string };
     const name = meta.name.replace(/\*$/, "");
     const id = meta.label ? ` id="${escapeHtml(anchorId(meta.label))}"` : "";
     const line = t.map ? ` data-line="${t.map[0]}"` : "";
     if (name === "proof") {
-      const head = meta.title ? md.renderInline(meta.title, {}) : "Proof";
+      const head = meta.title ? md.renderInline(meta.title, env) : "Proof";
       return `<div class="tmd-proof"${id}${line}><span class="tmd-head">${head}.</span> `;
     }
     if (!meta.kind) return `<div class="tmd-env tmd-env-${escapeHtml(name)}"${id}${line}>`;
     const style = PLAIN_KINDS.has(meta.kind) ? "plain" : meta.kind === "remark" || meta.kind === "note" ? "remark" : "definition";
-    const title = meta.title ? ` (${md.renderInline(meta.title, {})})` : "";
+    const title = meta.title ? ` (${md.renderInline(meta.title, env)})` : "";
     const head = `${KINDS[meta.kind]}${meta.num ? " " + meta.num : ""}`;
     return `<div class="tmd-thm tmd-${style} tmd-kind-${meta.kind}"${id}${line}><span class="tmd-head">${head}${title}.</span> `;
   };

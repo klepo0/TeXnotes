@@ -6,7 +6,7 @@ import { displayName, parent } from "../paths";
 import { errorMessage, isCoreError } from "../types";
 import { option, type CoreHost, type CorePlugin } from "./core";
 import { formatDate } from "./dates";
-import { folderCheck, noteOption, notePath, notePathProblem, templateCheck } from "./files";
+import { folderCheck, notePath, notePathProblem, templateCheck, templateNote } from "./files";
 import { fillTemplate, templateValues } from "./templates";
 
 export const DEFAULT_FORMAT = "YYYYMMDDHHmm";
@@ -20,7 +20,7 @@ async function createUnique(host: CoreHost) {
   const wanted = uniqueName(host.now(), option(uniqueNote, "folder"), option(uniqueNote, "format"));
   const problem = notePathProblem(wanted);
   if (problem) return host.toast(`A new note cannot be called ${wanted}: ${problem} Change it in Settings > Core plugins.`, "error");
-  const template = noteOption(option(uniqueNote, "template"));
+  const template = templateNote(option(uniqueNote, "template"), host.files());
   let text: string | null = null;
   if (template) {
     try {

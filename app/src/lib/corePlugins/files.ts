@@ -74,10 +74,22 @@ export function folderCheck(value: string): { problem?: string } {
   return problem ? { problem } : {};
 }
 
+/**
+ * The template a template option names. Written without an extension
+ * (`Templates/Day`), it is the note there with any note extension, so a
+ * setting from before TeXmark still finds `Templates/Day.md`.
+ */
+export function templateNote(value: string, files: string[]): string {
+  const path = noteOption(value);
+  if (!path || isMarkdown(cleanFolder(value))) return path;
+  return existingNote(files, path) ?? path;
+}
+
 /** The Settings check of a template option: the note must be there. */
 export function templateCheck(value: string, host: CoreHost): { problem?: string } {
-  const template = noteOption(value);
-  return !template || host.files().includes(template) ? {} : { problem: `There is no note at ${template}.` };
+  const files = host.files();
+  const template = templateNote(value, files);
+  return !template || files.includes(template) ? {} : { problem: `There is no note at ${template}.` };
 }
 
 /**

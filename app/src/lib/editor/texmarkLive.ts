@@ -320,7 +320,9 @@ export function texmarkLive(notePath: () => string): Extension {
     update(value, tr) {
       const focus = tr.effects.find((e) => e.is(focusEffect));
       const focused = focus ? (focus.value as boolean) : value.focused;
-      if (!tr.docChanged && !tr.selection && focused === value.focused) return value;
+      // Inline maths comes from the syntax tree, which CodeMirror parses in the background.
+      const treeMoved = syntaxTree(tr.startState) !== syntaxTree(tr.state);
+      if (!tr.docChanged && !tr.selection && focused === value.focused && !treeMoved) return value;
       let { layout, macroKey } = value;
       if (tr.docChanged) {
         layout = texmarkLayout(tr.state.doc.toString(), notePath());

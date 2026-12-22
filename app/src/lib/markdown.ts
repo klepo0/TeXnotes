@@ -245,10 +245,11 @@ const PURIFY_OPTS = {
 
 /**
  * What Live Preview shows in place of the frontmatter: the title block of a
- * paper-like .tmd note, else the properties box. Sanitized.
+ * paper-like .tmd note, else the properties box. Sanitized. `body` gives
+ * the note's own macros, as in the reading view.
  */
-export function frontmatterHtml(yaml: string, sourcePath: string): string {
-  const title = isTexmark(sourcePath) ? titleBlockHtml(yaml, md, { links: null, sourcePath, ...texmarkEnv("", numberingOf(yaml), true) }) : "";
+export function frontmatterHtml(yaml: string, sourcePath: string, body = ""): string {
+  const title = isTexmark(sourcePath) ? titleBlockHtml(yaml, md, { links: null, sourcePath, ...texmarkEnv(body, numberingOf(yaml), true) }) : "";
   return title ? (DOMPurify.sanitize(title, PURIFY_OPTS) as unknown as string) : propertiesHtml(yaml);
 }
 

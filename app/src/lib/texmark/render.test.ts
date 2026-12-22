@@ -211,6 +211,46 @@ describe("sections, references and the rest", () => {
   });
 });
 
+describe("review fixes", () => {
+  it("records labels of equations with their own \\tag", () => {
+    const html = tmd("$$\nx \\tag{A}\\label{eq:a}\n$$\n\n\\begin{align}\ny \\tag*{B}\\label{eq:b}\n\\end{align}\n\nSee @eq:a and \\eqref{eq:b}.\n");
+    expect(html).toContain("Equation (A)");
+    expect(html).not.toContain("??");
+  });
+
+  it("gives multline one number, and keeps a leading brace group of an equation", () => {
+    const l = texmarkLayout("\\begin{multline}\na \\\\\nb \\label{eq:m}\n\\end{multline}\n\n\\begin{equation}{x}+y\\label{eq:n}\\end{equation}\n", "a.tmd");
+    expect(l.labels.get("eq:m")?.num).toBe("(1)");
+    expect(l.labels.get("eq:n")?.num).toBe("(2)");
+    expect(l.maths[1].tex).toContain("{x}+y");
+  });
+
+  it("counts theorems through the note with numbering: global", () => {
+    const html = tmd("---\nnumbering: global\n---\n# A\n\n::: theorem\nX.\n:::\n\n# B\n\n::: lemma\nY.\n:::\n");
+    expect(html).toContain("Theorem 1.");
+    expect(html).toContain("Lemma 2.");
+  });
+
+  it("reads references and citations in one bracket each on its own", () => {
+    const html = tmd("::: theorem {#thm:known}\nX.\n:::\n\nSee [@thm:known; @eq:missing; @knuth84].\n");
+    expect(html).toContain('data-ref="thm:known"');
+    expect(html).toContain('tmd-ref is-unresolved" href="#tmd-eq:missing"');
+    expect(html).toContain('<span class="tmd-cite-key">knuth84</span>');
+  });
+
+  it("renders theorem titles with the note's macros and labels, without counting again", () => {
+    const html = tmd("\\newcommand{\\R}{\\mathbb{R}}\n\n::: theorem [On $\\R$, after @eq:z] {#thm:a}\nX.\n:::\n\n$$\nz\n$$ {#eq:z}\n\n::: lemma\nY.\n:::\n");
+    expect(html).not.toContain("katex-error");
+    expect(html).toContain("Equation (1)");
+    expect(html).toContain("Lemma 0.2.");
+  });
+
+  it("takes no macros from code", () => {
+    const m = collectMacros("`\\newcommand{\\R}{X}`\n~~~\n\\newcommand{\\R}{Y}\n~~~\n\\newcommand{\\R}{\\mathbb{R}}\n");
+    expect(m["\\R"]).toBe("\\mathbb{R}");
+  });
+});
+
 describe("layout for Live Preview", () => {
   it("places display maths, blocks and headings on the note's own lines", () => {
     const src = "---\ntitle: T\n---\n# A\n\n$$\nx\n$$ {#eq:x}\n\n::: theorem\nY.\n:::\n";

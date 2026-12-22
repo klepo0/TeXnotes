@@ -65,7 +65,7 @@ export class LinkIndex {
    */
   linkText(path: string): string | null {
     const md = isMarkdown(path);
-    const texts = [md ? path.replace(/\.(md|markdown)$/i, "") : path, path];
+    const texts = [md ? path.replace(/\.(tmd|md|markdown)$/i, "") : path, path];
     if ((this.byKey.get(linkKeyForFile(path)) ?? []).length <= 1) texts.unshift(md ? stem(path) : fileName(path), fileName(path));
     return texts.find((t) => !/[[\]\n]/.test(t) && splitWikilink(t).target === t && this.resolve(t) === path) ?? null;
   }
@@ -83,7 +83,7 @@ export class LinkIndex {
     const cands = this.byKey.get(linkKeyForTarget(t));
     if (!cands?.length) return null;
     const want = stripNoteExt(t.toLowerCase());
-    const noExt = (c: string) => (/\.(md|markdown)$/i.test(c) ? c.replace(/\.(md|markdown)$/i, "") : c).toLowerCase();
+    const noExt = (c: string) => (/\.(tmd|md|markdown)$/i.test(c) ? c.replace(/\.(tmd|md|markdown)$/i, "") : c).toLowerCase();
     const srcDir = source.includes("/") ? source.slice(0, source.lastIndexOf("/")) : "";
     // Null when ../ climbs out of the vault. NFC, as in the core.
     const rel = resolveRelative(srcDir, want)?.normalize("NFC").toLowerCase() ?? null;
