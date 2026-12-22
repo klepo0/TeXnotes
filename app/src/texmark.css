@@ -1,0 +1,228 @@
+/* TeXmark in rendered notes and Live Preview: maths, theorem blocks,
+   references, citations and footnotes. */
+
+.md-render .katex,
+.cm-tmd-math .katex {
+  font-size: 1.12em;
+}
+.tmd-display,
+.cm-tmd-display {
+  margin: 0.8em 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  /* KaTeX's boxes stick out a pixel or two: no scrollbar for that, one on hover for a wide formula. */
+  scrollbar-width: none;
+}
+.tmd-display::-webkit-scrollbar,
+.cm-tmd-display::-webkit-scrollbar {
+  height: 0;
+}
+.tmd-display:hover,
+.cm-tmd-display:hover {
+  scrollbar-width: thin;
+}
+.tmd-display:hover::-webkit-scrollbar,
+.cm-tmd-display:hover::-webkit-scrollbar {
+  height: 6px;
+}
+.tmd-display .katex-display {
+  margin: 0;
+}
+.tmd-math-error {
+  color: var(--danger);
+  white-space: pre-wrap;
+}
+.md-render .tmd-secnum {
+  margin-right: 0.35em;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Theorem blocks, as amsthm styles them: plain kinds in italics. */
+.tmd-thm,
+.tmd-proof,
+.tmd-env {
+  margin: 1em 0;
+}
+.tmd-thm {
+  padding: 0.5em 0.9em;
+  border-left: 3px solid var(--accent);
+  background: color-mix(in srgb, var(--accent-soft) 55%, transparent);
+  border-radius: 0 var(--radius) var(--radius) 0;
+}
+.tmd-thm.tmd-definition {
+  border-left-color: var(--tok-fn);
+  background: color-mix(in srgb, var(--tok-fn) 7%, transparent);
+}
+.tmd-thm.tmd-remark {
+  border-left-color: var(--border-strong);
+  background: transparent;
+}
+.tmd-thm.tmd-plain {
+  font-style: italic;
+}
+.tmd-thm.tmd-plain .katex {
+  font-style: normal;
+}
+.tmd-head {
+  font-weight: 650;
+  font-style: normal;
+}
+.tmd-remark .tmd-head,
+.tmd-proof .tmd-head {
+  font-weight: normal;
+  font-style: italic;
+}
+/* The heading runs into the first paragraph, as in LaTeX. */
+.tmd-thm > .tmd-head + p,
+.tmd-proof > .tmd-head + p {
+  display: inline;
+}
+.tmd-thm > .tmd-head + p + *,
+.tmd-proof > .tmd-head + p + * {
+  margin-top: 0.6em;
+}
+.tmd-thm > :last-child,
+.tmd-proof > :last-child {
+  margin-bottom: 0;
+}
+.tmd-proof {
+  padding: 0 0.2em;
+}
+.tmd-qed-unused {
+  float: right;
+  margin-left: 1em;
+}
+.tmd-proof::after {
+  content: "";
+  display: block;
+  clear: both;
+}
+
+a.tmd-ref.is-unresolved {
+  color: var(--danger);
+  text-decoration-style: dashed;
+}
+.tmd-cite {
+  color: var(--text-muted);
+}
+.tmd-cite-key {
+  font-family: var(--font-mono);
+  font-size: 0.88em;
+}
+.tmd-sc {
+  font-variant: small-caps;
+}
+.tmd-fnref a {
+  text-decoration: none;
+}
+.tmd-footnotes {
+  margin-top: 2em;
+  padding-top: 0.6em;
+  border-top: 1px solid var(--border);
+  font-size: 0.9em;
+  color: var(--text-muted);
+}
+.tmd-fnback {
+  text-decoration: none;
+}
+
+/* Raw LaTeX the preview cannot draw (TikZ, tabular): the source, marked. */
+.tmd-raw {
+  margin: 1em 0;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+.tmd-raw-label {
+  padding: 0.2em 0.7em;
+  font-size: 0.8em;
+  color: var(--text-muted);
+  background: var(--bg-side);
+  font-family: var(--font-ui);
+}
+.tmd-raw pre {
+  margin: 0;
+  padding: 0.6em 0.8em;
+  max-height: 14em;
+  overflow: auto;
+  background: var(--bg-code);
+}
+
+/* Live Preview widgets */
+.cm-tmd-math {
+  cursor: text;
+}
+.cm-tmd-display {
+  display: block;
+  margin: 0;
+  padding: 0.3em 0;
+  cursor: text;
+}
+.cm-tmd-display .katex-display {
+  margin: 0;
+}
+.cm-tmd-ref {
+  color: var(--link);
+}
+.cm-tmd-fence {
+  color: var(--text-faint);
+}
+.cm-tmd-head {
+  font-weight: 650;
+  color: var(--accent);
+}
+.cm-tmd-thm-line {
+  border-left: 3px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  padding-left: 0.6em !important;
+}
+
+.tmd-proof > :last-child::after {
+  content: "∎";
+  float: right;
+  margin-left: 1em;
+  font-style: normal;
+}
+
+/* Title block of a paper-like note */
+.tmd-titleblock {
+  text-align: center;
+  margin: 0 0 1.6em;
+}
+.tmd-title {
+  font-size: 1.7em;
+  font-weight: 650;
+  line-height: 1.25;
+  margin-bottom: 0.4em;
+}
+.tmd-authors {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.3em 2em;
+}
+.tmd-author {
+  display: inline-flex;
+  flex-direction: column;
+}
+.tmd-affil,
+.tmd-date {
+  font-size: 0.85em;
+  color: var(--text-muted);
+}
+.tmd-abstract {
+  text-align: left;
+  margin: 1.2em 2em 0;
+  font-size: 0.93em;
+}
+.tmd-abstract > p:first-of-type {
+  display: inline;
+}
+.cm-tmd-secnum {
+  color: var(--text-muted);
+  margin-right: 0.15em;
+}
+.cm-lp-props .tmd-titleblock {
+  white-space: normal;
+  font-family: var(--font-text);
+}

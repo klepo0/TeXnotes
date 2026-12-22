@@ -1,7 +1,10 @@
-# Cairn manual
+# TeXnotes manual
 
-Cairn is a local-first Markdown notes app for Linux, Windows and Android. A notebook is an ordinary folder of `.md` files, and Cairn reads and writes those files directly. Sync between your devices is optional and end-to-end encrypted, through a small server you run yourself.
+TeXnotes is a local-first notes app for mathematics, for Linux, Windows and Android. A notebook is an ordinary folder of `.tmd` and `.md` files, and the app reads and writes those files directly. Sync between your devices is optional and end-to-end encrypted, through a small server you run yourself.
 
+TeXnotes is based on [Cairn](https://github.com/lucas-pospor/cairn). The page on TeXmark is new; the other pages come from Cairn's manual, and where they say "Cairn" they mean this app.
+
+- [Writing in TeXmark](texmark.md): maths, theorems, references, numbering, Export to LaTeX and Build PDF.
 - [Getting started](getting-started.md): install Cairn and open a notebook.
 - [Notebooks and files](notebooks-and-files.md): the file tree, file names, images and other files, settings, symlinks.
 - [Editing](editing.md): Live Preview, tabs and autosave, panels, the word count, hotkeys.

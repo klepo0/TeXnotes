@@ -5,7 +5,7 @@
 import { errorMessage } from "../types";
 import { option, type CoreHost, type CorePlugin } from "./core";
 import { formatDate } from "./dates";
-import { createOrOpen, folderCheck, noteOption, notePath, notePathProblem, templateCheck } from "./files";
+import { createOrOpen, existingNote, folderCheck, notePath, notePathProblem, templateCheck, templateNote } from "./files";
 import { fillTemplate, templateValues } from "./templates";
 
 export const DEFAULT_FORMAT = "YYYY-MM-DD";
@@ -19,9 +19,10 @@ async function openToday(host: CoreHost) {
   const path = dailyPath(host.now(), option(dailyNotes, "folder"), option(dailyNotes, "format"));
   const problem = notePathProblem(path);
   if (problem) return host.toast(`Today's note cannot be called ${path}: ${problem} Change it in Settings > Core plugins.`, "error");
-  if (host.files().includes(path)) return host.openNote(path);
+  const there = existingNote(host.files(), path);
+  if (there) return host.openNote(there);
   let content = "";
-  const template = noteOption(option(dailyNotes, "template"));
+  const template = templateNote(option(dailyNotes, "template"), host.files());
   if (template) {
     try {
       content = fillTemplate(await host.readNote(template), templateValues(host, path));

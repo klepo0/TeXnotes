@@ -43,7 +43,7 @@ function fakeHost(files: Record<string, string>) {
     openNote: async (p, newTab) => void opened.push([p, newTab]),
     uniquePath: async (dir, base) => {
       for (let n = 0; ; n++) {
-        const p = `${dir ? `${dir}/` : ""}${base}${n ? ` ${n}` : ""}.md`;
+        const p = `${dir ? `${dir}/` : ""}${base}${n ? ` ${n}` : ""}.tmd`;
         if (!taken(p)) return p;
       }
     },
@@ -73,21 +73,21 @@ afterEach(() => {
 describe("Create unique note", () => {
   it("is off by default, and names the note YYYYMMDDHHmm in the vault root", async () => {
     expect(pluginOn(uniqueNote)).toBe(false);
-    expect(uniqueName(NOW, "", "")).toBe("202610051432.md");
+    expect(uniqueName(NOW, "", "")).toBe("202610051432.tmd");
     const f = fakeHost({});
     await create(f.host);
-    expect(f.created).toEqual([["202610051432.md", ""]]);
+    expect(f.created).toEqual([["202610051432.tmd", ""]]);
     // In a new tab, as a new note.
-    expect(f.opened).toEqual([["202610051432.md", true]]);
+    expect(f.opened).toEqual([["202610051432.tmd", true]]);
   });
 
   it("gives a taken name a number, and never writes over a note", async () => {
-    const f = fakeHost({ "202610051432.md": "First.", "202610051432 1.md": "Second." });
+    const f = fakeHost({ "202610051432.tmd": "First.", "202610051432 1.tmd": "Second." });
     await create(f.host);
     await create(f.host);
-    expect(f.created.map(([p]) => p)).toEqual(["202610051432 2.md", "202610051432 3.md"]);
-    expect(f.files["202610051432.md"]).toBe("First.");
-    expect(f.files["202610051432 1.md"]).toBe("Second.");
+    expect(f.created.map(([p]) => p)).toEqual(["202610051432 2.tmd", "202610051432 3.tmd"]);
+    expect(f.files["202610051432.tmd"]).toBe("First.");
+    expect(f.files["202610051432 1.tmd"]).toBe("Second.");
   });
 
   it("takes the next name when a note appears at the free one before it is created", async () => {
@@ -102,25 +102,25 @@ describe("Create unique note", () => {
       return p;
     };
     await create(f.host);
-    expect(f.files["202610051432.md"]).toBe("From sync.");
-    expect(f.created.map(([p]) => p)).toEqual(["202610051432 1.md"]);
-    expect(f.opened).toEqual([["202610051432 1.md", true]]);
+    expect(f.files["202610051432.tmd"]).toBe("From sync.");
+    expect(f.created.map(([p]) => p)).toEqual(["202610051432 1.tmd"]);
+    expect(f.opened).toEqual([["202610051432 1.tmd", true]]);
   });
 
   it("uses the folder, format and template set in Settings", async () => {
     setOption(uniqueNote, "folder", "Zettel");
     setOption(uniqueNote, "format", "YYYYMMDDHHmmss");
     setOption(uniqueNote, "template", "Templates/Card");
-    const f = fakeHost({ "Templates/Card.md": "# {{title}}\n\nCreated {{date}} {{time}}\n" });
+    const f = fakeHost({ "Templates/Card.tmd": "# {{title}}\n\nCreated {{date}} {{time}}\n" });
     await create(f.host);
-    expect(f.created).toEqual([["Zettel/20261005143207.md", "# 20261005143207\n\nCreated 2026-10-05 14:32\n"]]);
+    expect(f.created).toEqual([["Zettel/20261005143207.tmd", "# 20261005143207\n\nCreated 2026-10-05 14:32\n"]]);
   });
 
   it("fills {{title}} with the name the note got", async () => {
     setOption(uniqueNote, "template", "T");
-    const f = fakeHost({ "T.md": "{{title}}", "202610051432.md": "" });
+    const f = fakeHost({ "T.tmd": "{{title}}", "202610051432.tmd": "" });
     await create(f.host);
-    expect(f.created).toEqual([["202610051432 1.md", "202610051432 1"]]);
+    expect(f.created).toEqual([["202610051432 1.tmd", "202610051432 1"]]);
   });
 
   it("creates nothing when the template cannot be read or the name is not valid", async () => {
@@ -128,14 +128,14 @@ describe("Create unique note", () => {
     const missing = fakeHost({});
     await create(missing.host);
     expect(missing.created).toEqual([]);
-    expect(missing.toasts).toEqual(["Could not read the template Gone.md: Not found: Gone.md"]);
+    expect(missing.toasts).toEqual(["Could not read the template Gone.tmd: Not found: Gone.tmd"]);
 
     setOption(uniqueNote, "template", "");
     setOption(uniqueNote, "format", "HH:mm");
     const invalid = fakeHost({});
     await create(invalid.host);
     expect(invalid.created).toEqual([]);
-    expect(invalid.toasts).toEqual(['A new note cannot be called 14:32.md: "14:32.md" contains :, which names cannot contain. Change it in Settings > Core plugins.']);
+    expect(invalid.toasts).toEqual(['A new note cannot be called 14:32.tmd: "14:32.tmd" contains :, which names cannot contain. Change it in Settings > Core plugins.']);
   });
 
   it("reports a failure other than a taken name, and opens nothing", async () => {
@@ -146,7 +146,7 @@ describe("Create unique note", () => {
     setOption(uniqueNote, "folder", "Zettel");
     await create(f.host);
     expect(f.opened).toEqual([]);
-    expect(f.toasts).toEqual(['Could not create Zettel/202610051432.md: Something named "zettel" already exists.']);
+    expect(f.toasts).toEqual(['Could not create Zettel/202610051432.tmd: Something named "zettel" already exists.']);
   });
 });
 
@@ -155,8 +155,8 @@ describe("Settings examples", () => {
   const { host } = fakeHost({});
 
   it("shows the name a note made now would get, or why it is not valid", () => {
-    expect(format.check?.("", host, () => "")).toEqual({ example: "A note made now: 202610051432.md" });
-    expect(format.check?.("YYYY-MM-DD-HHmmss", host, (k) => (k === "folder" ? "Zettel" : ""))).toEqual({ example: "A note made now: Zettel/2026-10-05-143207.md" });
+    expect(format.check?.("", host, () => "")).toEqual({ example: "A note made now: 202610051432.tmd" });
+    expect(format.check?.("YYYY-MM-DD-HHmmss", host, (k) => (k === "folder" ? "Zettel" : ""))).toEqual({ example: "A note made now: Zettel/2026-10-05-143207.tmd" });
     expect(format.check?.("HH:mm", host, () => "")?.problem).toMatch(/^Not a valid name: .*contains :/);
   });
 });

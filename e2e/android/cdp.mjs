@@ -12,7 +12,7 @@ export async function connect(port = 9222) {
   for (let i = 0; i < 50 && !socket; i++) {
     let pid = "";
     try {
-      pid = adb("shell", "pidof", "app.cairn.notes").trim();
+      pid = adb("shell", "pidof", "app.texmark.notes").trim();
     } catch {}
     if (pid && adb("shell", "cat", "/proc/net/unix").includes(`@webview_devtools_remote_${pid}`)) socket = `webview_devtools_remote_${pid}`;
     else await sleep(200);

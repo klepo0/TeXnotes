@@ -21,14 +21,14 @@
 #-renamesourcefileattribute SourceFile
 # Cairn: the Storage Access Framework plugin is loaded by name from Rust
 # (register_android_plugin) and its commands are found by reflection.
--keep class app.cairn.notes.SafPlugin { *; }
--keep class app.cairn.notes.PathArgs { *; }
--keep class app.cairn.notes.WriteArgs { *; }
--keep class app.cairn.notes.MoveArgs { *; }
+-keep class app.texmark.notes.SafPlugin { *; }
+-keep class app.texmark.notes.PathArgs { *; }
+-keep class app.texmark.notes.WriteArgs { *; }
+-keep class app.texmark.notes.MoveArgs { *; }
 # The local network permission plugin, likewise (sync, android.rs allow_server).
--keep class app.cairn.notes.LocalNetworkPlugin { *; }
--keep class app.cairn.notes.LocalNetworkArgs { *; }
+-keep class app.texmark.notes.LocalNetworkPlugin { *; }
+-keep class app.texmark.notes.LocalNetworkArgs { *; }
 # The page calls CairnAndroid.leave() (MainActivity.BackBridge) by name.
--keepclassmembers class app.cairn.notes.MainActivity$BackBridge {
+-keepclassmembers class app.texmark.notes.MainActivity$BackBridge {
     @android.webkit.JavascriptInterface <methods>;
 }

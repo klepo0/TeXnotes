@@ -1,48 +1,29 @@
 <p align="center">
-  <img src="app/src-tauri/icons/icon.svg" width="112" alt="Cairn logo: a stack of stones">
+  <img src="app/src-tauri/icons/icon.png" width="112" alt="TeXnotes logo: a page with a curly d">
 </p>
 
-<h1 align="center">Cairn Notes</h1>
+<h1 align="center">TeXnotes</h1>
 
-Cairn is a local-first Markdown notes app for Linux, Windows and Android. A notebook is an ordinary folder of `.md` files: Cairn reads and writes those files directly, so you can open the same folder in any other editor, put it under Git, or back it up however you like. Sync between your devices is optional and end-to-end encrypted, through a small server you run yourself.
+TeXnotes is a local-first notes app for mathematics, for Linux, Windows and Android. Notes are written in [TeXmark](https://github.com/klepo0/texmark), Markdown that is secretly LaTeX: `$x^2$` and `$$ … $$` are maths, `::: theorem` opens a theorem, `@thm:main` refers to it, and any LaTeX command still works. A notebook is an ordinary folder of `.tmd` (and `.md`) files, so you can open the same folder in VS Code, put it under Git, or back it up however you like. Sync between your devices is optional and end-to-end encrypted, through a small server you run yourself.
 
-The website, [Cairn Notes](https://cairnnotes.app/), has the downloads and the manual. The manual is also here, in [docs/manual](docs/manual/README.md): it describes how to use Cairn, and its [known limits](docs/manual/known-limits.md) page lists what Cairn does not do yet. [docs/RELEASE_NOTES.md](docs/RELEASE_NOTES.md) describes each release, and [docs/PLAN.md](docs/PLAN.md) has the design, the stack decisions and the status of each version.
+TeXnotes is based on [Cairn](https://github.com/lucas-pospor/cairn) by Lucas Pospor (MIT), and keeps its notebooks, links, graph, search, sync, plugins and Android app. What it adds is TeXmark:
+
+- **Maths everywhere.** KaTeX draws `$…$`, `\(…\)`, `$$…$$`, `\[…\]` and `equation`, `align`, `gather` and the other display environments, in the reading view and in Live Preview as you type. A note's `\newcommand`, `\renewcommand`, `\def` and `\DeclareMathOperator` work in all its formulas.
+- **Theorems, numbered like the PDF.** `::: theorem [Title] {#thm:x}` … `:::` (or `\begin{theorem}`) shows "Theorem 1.2 (Title)." Theorem kinds share one counter within the section, sections are numbered in `.tmd` notes, and labelled equations get (1), (2), … as LaTeX numbers them.
+- **References.** `@thm:x`, `\cref{…}`, `\ref{…}` and `\eqref{…}` show "Theorem 1.2", "Section 3" or "(4)" and jump there; citations `[@key, p. 3]` and `\cite{…}` show their keys; `^[…]` and `\footnote{…}` become footnotes.
+- **Export to LaTeX and Build PDF.** The commands *Export to LaTeX* and *Build PDF with LaTeX* (Ctrl+Shift+B) turn the note into a full LaTeX document with [texmark.js](https://github.com/klepo0/texmark), the same converter as the TeXmark VS Code extension. Build PDF uses `latexmk` from your own TeX Live or MiKTeX and puts the PDF next to the note.
 
 ## Screenshots
 
-![Cairn on Linux: a note in Live Preview, with the file tree on the left and the note's backlinks on the right](docs/images/editor.png)
+![A TeXmark note in the reading view: title block, numbered sections, a displayed equation with its number, a theorem, a proof and a remark](docs/images/texmark-reading.png)
 
-| Graph view (Slate theme) | Full-text search |
-|:---:|:---:|
-| ![The graph view in the Slate theme, with one note and its links highlighted](docs/images/graph.png) | ![Search results for "tomato" next to the open note](docs/images/search.png) |
+![The same note in Live Preview: maths, the theorem heading and references drawn while typing](docs/images/texmark-live-preview.png)
 
-<p align="center">
-  <img src="docs/images/android-editor.png" width="270" alt="A note on Android, with the formatting toolbar">
-  &nbsp;&nbsp;
-  <img src="docs/images/android-files.png" width="270" alt="The Files drawer on Android">
-</p>
-
-## Manual
-
-The manual's pages, in [docs/manual](docs/manual/README.md):
-
-- [Getting started](docs/manual/getting-started.md)
-- [Notebooks and files](docs/manual/notebooks-and-files.md)
-- [Editing](docs/manual/editing.md)
-- [Links and embeds](docs/manual/links-and-embeds.md)
-- [Search and graph](docs/manual/search-and-graph.md)
-- [Themes and appearance](docs/manual/themes-and-appearance.md)
-- [Sync and the sync server](docs/manual/sync.md)
-- [Core plugins](docs/manual/core-plugins.md)
-- [Plugins](docs/manual/plugins.md)
-- [Android](docs/manual/android.md)
-- [Windows](docs/manual/windows.md)
-- [Building from source](docs/manual/building.md)
-- [Known limits](docs/manual/known-limits.md)
+The manual is in [docs/manual](docs/manual/README.md). [Writing in TeXmark](docs/manual/texmark.md) covers what this app adds; the other pages come from Cairn and describe notebooks, links, search, sync and plugins. The [known limits](docs/manual/known-limits.md) page lists what the app does not do yet.
 
 ## Building
 
-Prebuilt packages are on the [releases page](https://github.com/lucas-pospor/cairn/releases). To build Cairn yourself, see [Building from source](docs/manual/building.md).
+To build the app yourself, see [Building from source](docs/manual/building.md).
 
 ## Tests
 

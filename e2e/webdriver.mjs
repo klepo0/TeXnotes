@@ -42,7 +42,7 @@ export async function startDriver(port = 4444, env = {}) {
  *
  * This keeps the tests out of the user's notebooks, not out of the user's
  * Cairn config. The XDG_* variables the tests set do nothing on Windows: the
- * app still writes the real %APPDATA%\app.cairn.notes (the recent list,
+ * app still writes the real %APPDATA%\app.texmark.notes (the recent list,
  * plugin approvals, sync state). After a run the first recent notebook is a
  * temporary folder that is gone, so the next normal launch opens the Welcome
  * screen.

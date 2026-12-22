@@ -4,7 +4,7 @@
 //! handled by `StdFs`) or in a folder the user picked through the Storage
 //! Access Framework. SAF folders have no file paths, only `content://` URIs,
 //! so [`SafFs`] implements `VaultFs` by calling the Kotlin `SafPlugin`
-//! (gen/android/app/src/main/java/app/cairn/notes/SafPlugin.kt).
+//! (gen/android/app/src/main/java/app/texmark/notes/SafPlugin.kt).
 //!
 //! Sync asks `LocalNetworkPlugin` (LocalNetworkPlugin.kt next to it) for
 //! the local network permission before it connects to a server on the
@@ -26,7 +26,7 @@ pub fn init() -> TauriPlugin<Wry> {
     Builder::new("cairn-saf")
         .setup(|app, api| {
             STARTED.get_or_init(std::time::SystemTime::now);
-            let handle = api.register_android_plugin("app.cairn.notes", "SafPlugin")?;
+            let handle = api.register_android_plugin("app.texmark.notes", "SafPlugin")?;
             app.manage(Saf(handle));
             Ok(())
         })
@@ -39,7 +39,7 @@ pub fn init() -> TauriPlugin<Wry> {
 pub fn init_local_network() -> TauriPlugin<Wry> {
     Builder::new("cairn-local-network")
         .setup(|app, api| {
-            let handle = api.register_android_plugin("app.cairn.notes", "LocalNetworkPlugin")?;
+            let handle = api.register_android_plugin("app.texmark.notes", "LocalNetworkPlugin")?;
             app.manage(LocalNetwork(handle));
             Ok(())
         })

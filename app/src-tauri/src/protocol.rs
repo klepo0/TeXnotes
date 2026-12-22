@@ -30,7 +30,7 @@ pub fn mime_for(path: &str) -> &'static str {
         "m4a" => "audio/mp4",
         "flac" => "audio/flac",
         "pdf" => "application/pdf",
-        "md" | "markdown" | "txt" => "text/plain; charset=utf-8",
+        "tmd" | "md" | "markdown" | "txt" => "text/plain; charset=utf-8",
         "css" => "text/css",
         _ => "application/octet-stream",
     }

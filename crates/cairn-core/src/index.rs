@@ -32,7 +32,7 @@ pub struct PreparedNote {
 
 impl PreparedNote {
     pub fn new(path: &str, content: String) -> PreparedNote {
-        let parsed = parse::parse(&content);
+        let parsed = parse::parse_note(&content, vpath::is_texmark(path));
         // Frontmatter is included so property values are searchable.
         let doc = search::PreparedDoc::new(vpath::stem(path), &content);
         PreparedNote { parsed, content, doc }
@@ -270,7 +270,7 @@ impl Index {
     pub fn resolve_target(&self, target: &str, kind: LinkKind, source: &str) -> Option<String> {
         if kind == LinkKind::Markdown {
             let rel = vpath::resolve_relative(vpath::parent(source), target)?;
-            for cand in [rel.clone(), format!("{rel}.md")] {
+            for cand in [rel.clone(), format!("{rel}.tmd"), format!("{rel}.md")] {
                 if self.entries.get(&cand).is_some_and(|e| e.kind == EntryKind::File) {
                     return Some(cand);
                 }

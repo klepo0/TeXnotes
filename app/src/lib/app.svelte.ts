@@ -12,7 +12,7 @@ import { templateEdit } from "./frontmatter";
 import { buildTree } from "./tree";
 import { noteExtensions, livePreviewExtension, diskChange, refreshLinks, linkAtCursor, type EditorHooks } from "./editor/setup";
 import { refreshEmbeds } from "./editor/livePreview";
-import { displayName, isImage, isInside, isMarkdown, isSameOrInside, join, parent, rebase, fileName, resolveRelative } from "./paths";
+import { NOTE_EXT, NOTE_EXT_RE, displayName, extension, isImage, isInside, isMarkdown, isSameOrInside, join, parent, rebase, fileName, resolveRelative } from "./paths";
 import { openTarget } from "./opening";
 import { errorMessage, isCoreError, type Change, type FileStat, type LinkKind, type NoteAliases, type SyncStatus, type VaultInfo } from "./types";
 import { FONT_NAMES, settings } from "./settings.svelte";
@@ -20,6 +20,7 @@ import { commands, displayCombo, isMac as macPlatform } from "./commands";
 import { toggleWrap, toggleTask, insertWikilink } from "./editor/format";
 import { lineBreaksOf, textWithLineBreaks } from "./editor/lineBreaks";
 import { isMobile, isWindows, narrowQuery } from "./platform";
+import texmark from "./texmark/vendor/texmark.mjs";
 import { changes as heldChanges, wanted as heldWanted, wellFormed, TEXT_LIMIT, type Sent } from "./held";
 import type { SessionEndNews } from "./backend";
 import { PluginHost } from "./plugins";
@@ -213,7 +214,7 @@ class App {
       await this.refreshEntries();
     },
     openNote: (path, newTab = false) => this.openNote(path, { newTab }),
-    uniquePath: (dir, base) => backend.uniquePath(dir, base, "md"),
+    uniquePath: (dir, base) => backend.uniquePath(dir, base, NOTE_EXT),
     toast: (m, kind) => this.toast(m, kind),
     now: () => new Date(),
     random: () => Math.random(),
@@ -1279,7 +1280,7 @@ class App {
     // relative to the linking note's folder.
     let path = target.replace(/\\/g, "/").replace(/^\/+/, "").normalize("NFC");
     if (path.split("/").some((s) => s === "." || s === "..")) path = resolveRelative(parent(source), path) ?? path;
-    if (!/\.(md|markdown)$/i.test(path)) path += ".md";
+    if (!NOTE_EXT_RE.test(path)) path += `.${NOTE_EXT}`;
     try {
       await backend.createNote(path, "");
       await this.openNote(path, { newTab });
@@ -1335,7 +1336,7 @@ class App {
   /** Open a non-note file with the system's default app. */
   async openAttachment(path: string) {
     if (isMobile) {
-      this.toast(`${fileName(path)} is an attachment. On Android, Cairn cannot open attachments in other apps yet.`);
+      this.toast(`${fileName(path)} is an attachment. On Android, TeXnotes cannot open attachments in other apps yet.`);
       return;
     }
     try {
@@ -1346,6 +1347,53 @@ class App {
   }
 
   /** Show a file or folder of the vault in the system's file manager. */
+  /** The open note as a LaTeX document (texmark.js), or null when no note is open. */
+  private activeLatex(): { path: string; latex: string } | null {
+    const tab = this.active;
+    if (!tab || tab.kind !== "note") return null;
+    return { path: tab.path, latex: texmark.toLatex(this.docOf(tab)) };
+  }
+
+  /** Export to LaTeX: the .tex next to the note. */
+  async exportLatex() {
+    const doc = this.activeLatex();
+    if (!doc) return;
+    try {
+      const to = await backend.exportLatex(doc.path, doc.latex);
+      this.toast(`Saved ${fileName(to)} next to the note.`);
+    } catch (e) {
+      this.toast(`Could not export ${fileName(doc.path)}: ${errorMessage(e)}`, "error");
+    }
+  }
+
+  private building = false;
+
+  /** Build PDF with the computer's LaTeX, then open it. */
+  async buildPdf() {
+    const doc = this.activeLatex();
+    if (!doc || this.building) return;
+    this.building = true;
+    const building = this.toast(`Building the PDF of ${displayName(doc.path)}…`, "info", 0);
+    try {
+      const r = await backend.buildPdf(doc.path, doc.latex);
+      if (!r.pdf) {
+        this.toast(`LaTeX could not build ${displayName(doc.path)}:\n${r.log}`, "error", 0);
+        return;
+      }
+      await this.refreshEntries();
+      try {
+        await backend.openExternally(r.pdf);
+      } catch {
+        this.toast(`Saved ${fileName(r.pdf)} next to the note.`);
+      }
+    } catch (e) {
+      this.toast(`Could not build the PDF: ${errorMessage(e)}`, "error", 0);
+    } finally {
+      building?.();
+      this.building = false;
+    }
+  }
+
   async revealInFileManager(path: string) {
     try {
       await backend.revealInFileManager(path);
@@ -1375,7 +1423,7 @@ class App {
         const path = await backend.saveAttachment(folder, name, bytes);
         const sameName = this.entries.some((e) => e.kind === "file" && fileName(e.path) === fileName(path) && e.path !== path);
         const text = sameName ? path : fileName(path);
-        parts.push(isMarkdown(path) ? `[[${text.replace(/\.md$/i, "")}]]` : `![[${text}]]`);
+        parts.push(isMarkdown(path) ? `[[${text.replace(NOTE_EXT_RE, "")}]]` : `![[${text}]]`);
       } catch (e) {
         this.toast(`Could not save ${name}: ${errorMessage(e)}`, "error");
       }
@@ -1542,6 +1590,19 @@ class App {
         available: () => this.active?.kind === "note" && !isMobile,
       },
       {
+        id: "texmark:export-latex",
+        name: "Export to LaTeX (.tex next to the note)",
+        run: () => void this.exportLatex(),
+        available: () => this.active?.kind === "note",
+      },
+      {
+        id: "texmark:build-pdf",
+        name: "Build PDF with LaTeX",
+        run: () => void this.buildPdf(),
+        defaultKeys: ["Mod+Shift+B"],
+        available: () => this.active?.kind === "note" && !isMobile,
+      },
+      {
         id: "tab:close",
         name: "Close tab",
         run: () => void (this.active && this.closeTab(this.active)),
@@ -1592,7 +1653,7 @@ class App {
       const name = await this.prompt({ title: "New note", value: "Untitled", okLabel: "Create" });
       if (!name) return;
       try {
-        const path = await backend.uniquePath(dir, name.trim().replace(/\.md$/i, ""), "md");
+        const path = await backend.uniquePath(dir, name.trim().replace(NOTE_EXT_RE, ""), NOTE_EXT);
         await backend.createNote(path, "");
         await this.refreshEntries();
         await this.openNote(path, { newTab: opts.newTab });
@@ -1603,7 +1664,7 @@ class App {
       return;
     }
     try {
-      const path = await backend.uniquePath(dir, "Untitled", "md");
+      const path = await backend.uniquePath(dir, "Untitled", NOTE_EXT);
       await backend.createNote(path, "");
       if (dir) this.expanded.add(dir);
       await this.refreshEntries();
@@ -1618,7 +1679,7 @@ class App {
   async createNoteNamed(name: string, opts: { newTab?: boolean } = {}) {
     let path = name.trim().replace(/\\/g, "/").replace(/^\/+/, "");
     if (!path) return;
-    if (!/\.md$/i.test(path)) path += ".md";
+    if (!NOTE_EXT_RE.test(path)) path += `.${NOTE_EXT}`;
     try {
       await backend.createNote(path, "");
       await this.refreshEntries();
@@ -1673,7 +1734,8 @@ class App {
       this.toast(errorMessage({ kind: "invalidName", detail: name }), "error");
       return;
     }
-    if (entry.kind === "file" && isMarkdown(from) && !/\.(md|markdown)$/i.test(name)) name += ".md";
+    // A renamed note keeps its own extension (.tmd or .md) unless a note extension is typed.
+    if (entry.kind === "file" && isMarkdown(from) && !NOTE_EXT_RE.test(name)) name += `.${extension(from)}`;
     const to = join(parent(from), name);
     if (to === from) return;
     await this.move(from, to);

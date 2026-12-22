@@ -41,6 +41,7 @@ import {
 } from "@codemirror/autocomplete";
 import { search, searchKeymap, highlightSelectionMatches } from "@codemirror/search";
 import fuzzysort from "fuzzysort";
+import { texmarkSyntax } from "./texmarkLive";
 import { openWikilinkQuery, trimLink, wikilinkAt, type LinkIndex } from "../links";
 import { displayName, parent } from "../paths";
 import { isMobile } from "../platform";
@@ -338,7 +339,7 @@ function wikilinkCompletion(hooks: EditorHooks) {
         label: f.name,
         // An alias names its note, as Obsidian's curved arrow does.
         detail: f.alias !== undefined ? `↪ ${displayName(f.path)}` : parent(f.path) || undefined,
-        type: /\.(md|markdown)$/i.test(f.path) ? "text" : "variable",
+        type: /\.(tmd|md|markdown)$/i.test(f.path) ? "text" : "variable",
         apply: (view, _c, aFrom, aTo) => {
           const after = view.state.sliceDoc(aTo, aTo + 2);
           const closing = after === "]]" ? "" : "]]";
@@ -427,7 +428,7 @@ export function noteExtensions(hooks: EditorHooks): Extension[] {
     highlightSelectionMatches(),
     search({ top: true }),
     EditorView.lineWrapping,
-    yamlFrontmatter({ content: markdown({ base: markdownLanguage, codeLanguages: languages, addKeymap: true }) }),
+    yamlFrontmatter({ content: markdown({ base: markdownLanguage, codeLanguages: languages, addKeymap: true, extensions: [texmarkSyntax] }) }),
     livePreviewCompartment.of([]),
     syntaxHighlighting(highlight),
     autocompletion({ override: [wikilinkCompletion(hooks)], icons: false, activateOnTyping: true }),

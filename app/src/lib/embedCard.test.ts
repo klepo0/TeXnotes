@@ -71,21 +71,21 @@ describe("the card of an embedded file", () => {
     expect(checked).toEqual(["doc.pdf", "big.log"]);
   });
 
-  it("on the desktop says that Cairn does not open a type it refuses, or a file with no extension", async () => {
-    expect(cardText(await embed("tool.exe"))).toBe("EXE file. Cairn does not open this type of file in another app.");
-    expect(cardText(await embed("archive"))).toBe("File. Cairn does not open this type of file in another app.");
+  it("on the desktop says that TeXnotes does not open a type it refuses, or a file with no extension", async () => {
+    expect(cardText(await embed("tool.exe"))).toBe("EXE file. TeXnotes does not open this type of file in another app.");
+    expect(cardText(await embed("archive"))).toBe("File. TeXnotes does not open this type of file in another app.");
   });
 
   it("on Windows says that apps cannot open a file at a path too long for them", async () => {
     expect(cardText(await embed("deep.pdf"))).toBe("PDF file. Windows apps cannot open it at this path.");
   });
 
-  it("on the desktop says that Cairn does not open a link to a type it refuses, though the link's own type is allowed", async () => {
-    expect(cardText(await embed("looks.pdf"))).toBe("PDF file. Cairn does not open it in another app, because it links to a type of file that Cairn does not open.");
+  it("on the desktop says that TeXnotes does not open a link to a type it refuses, though the link's own type is allowed", async () => {
+    expect(cardText(await embed("looks.pdf"))).toBe("PDF file. TeXnotes does not open it in another app, because it links to a type of file that TeXnotes does not open.");
   });
 
-  it("on the desktop says that Cairn does not open a text file marked as executable", async () => {
-    expect(cardText(await embed("run.log"))).toBe("LOG file. Cairn does not open it in another app, because it is marked as executable.");
+  it("on the desktop says that TeXnotes does not open a text file marked as executable", async () => {
+    expect(cardText(await embed("run.log"))).toBe("LOG file. TeXnotes does not open it in another app, because it is marked as executable.");
   });
 
   it("on the desktop names only the type when the check fails", async () => {
@@ -94,13 +94,13 @@ describe("the card of an embedded file", () => {
     expect(html).toContain('data-href="gone.pdf"');
   });
 
-  it("on Android says that Cairn cannot open it in another app yet, without asking the desktop check", async () => {
+  it("on Android says that TeXnotes cannot open it in another app yet, without asking the desktop check", async () => {
     platform.mobile = true;
     const html = await embed("doc.pdf");
-    expect(cardText(html)).toBe("PDF file. On Android, Cairn cannot open it in another app yet.");
+    expect(cardText(html)).toBe("PDF file. On Android, TeXnotes cannot open it in another app yet.");
     expect(html).not.toContain("opens in another app");
     expect(html).toContain('data-href="doc.pdf"');
-    expect(cardText(await embed("archive"))).toBe("File. On Android, Cairn cannot open it in another app yet.");
+    expect(cardText(await embed("archive"))).toBe("File. On Android, TeXnotes cannot open it in another app yet.");
     expect(checked).toEqual([]);
   });
 

@@ -12,7 +12,7 @@
 
   // The window title names the open note (screen readers say it when switching windows).
   $effect(() => {
-    const title = app.vault && app.active ? `${app.active.title} - Cairn` : "Cairn";
+    const title = app.vault && app.active ? `${app.active.title} - TeXnotes` : "TeXnotes";
     document.title = title;
     backend.setWindowTitle(title).catch(() => {});
   });

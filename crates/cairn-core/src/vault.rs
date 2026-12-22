@@ -994,7 +994,7 @@ impl Vault {
         const MAX: u64 = 16 << 20;
         let p = Self::config_path(name)?;
         match self.fs.read_max(&p, MAX) {
-            Ok(b) if b.len() as u64 > MAX => Err(CoreError::Io(format!("\"{name}\" is more than the {} MB that Cairn reads.", MAX >> 20))),
+            Ok(b) if b.len() as u64 > MAX => Err(CoreError::Io(format!("\"{name}\" is more than the {} MB that TeXnotes reads.", MAX >> 20))),
             Ok(b) => Ok(Some(String::from_utf8_lossy(&b).into_owned())),
             Err(CoreError::NotFound(_)) => Ok(None),
             Err(e) => Err(e),
@@ -1019,13 +1019,13 @@ impl Vault {
             None => return Ok(None),
             Some(st) if st.kind != EntryKind::File => return Err(CoreError::Io(format!("\"{name}\" is not a file."))),
             Some(st) if st.size > max => {
-                return Err(CoreError::Io(format!("\"{name}\" is {} MB, more than the {} MB that Cairn reads.", st.size.div_ceil(1 << 20), max >> 20)));
+                return Err(CoreError::Io(format!("\"{name}\" is {} MB, more than the {} MB that TeXnotes reads.", st.size.div_ceil(1 << 20), max >> 20)));
             }
             Some(_) => {}
         }
         match self.fs.read_max(&p, max) {
             // Grown since the check above, or a device that a link leads to.
-            Ok(b) if b.len() as u64 > max => Err(CoreError::Io(format!("\"{name}\" is more than the {} MB that Cairn reads.", max >> 20))),
+            Ok(b) if b.len() as u64 > max => Err(CoreError::Io(format!("\"{name}\" is more than the {} MB that TeXnotes reads.", max >> 20))),
             Ok(b) => Ok(Some(b)),
             Err(CoreError::NotFound(_)) => Ok(None),
             Err(e) => Err(e),

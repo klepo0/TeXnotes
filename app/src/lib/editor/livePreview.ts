@@ -31,10 +31,11 @@ import type { SyntaxNode, Tree } from "@lezer/common";
 import { vaultUrl } from "../backend";
 import { fillEmbeds } from "../embeds";
 import { trimLink, type LinkIndex } from "../links";
-import { FRONTMATTER_RE, propertiesHtml, renderMarkdownSync } from "../markdown";
+import { FRONTMATTER_RE, frontmatterHtml, propertiesHtml, renderMarkdownSync } from "../markdown";
 import { AUDIO_EXTS, IMAGE_EXTS, VIDEO_EXTS, extension, parent, resolveRelative } from "../paths";
 import { embeddedImageAt } from "../opening";
 import type { LinkKind } from "../types";
+import { texmarkLive } from "./texmarkLive";
 
 export interface LivePreviewHooks {
   linkIndex(): LinkIndex | null;
@@ -73,7 +74,7 @@ function rangeTouchesLines(state: EditorState, from: number, to: number, lines: 
 
 function inCode(node: SyntaxNode | null): boolean {
   for (; node; node = node.parent) {
-    if (/^(InlineCode|FencedCode|CodeBlock|CodeText|HTMLBlock|Comment)/.test(node.name)) return true;
+    if (/^(InlineCode|FencedCode|CodeBlock|CodeText|HTMLBlock|Comment|InlineMath|BlockMath)/.test(node.name)) return true;
   }
   return false;
 }
@@ -587,7 +588,7 @@ function blocksIn(
   const fm = from === 0 ? frontmatter(doc) : null;
   if (fm && !rangeTouchesLines(state, 0, fm.to, active)) {
     decos.push(
-      Decoration.replace({ widget: new HtmlBlockWidget(propertiesHtml(fm.yaml), "cm-lp-props", 1), block: true }).range(0, fm.to),
+      Decoration.replace({ widget: new HtmlBlockWidget(frontmatterHtml(fm.yaml, hooks.notePath(), doc.sliceString(fm.to)), "cm-lp-props", 1), block: true }).range(0, fm.to),
     );
   }
 
@@ -1150,6 +1151,7 @@ const noFollow = ViewPlugin.define((view) => {
 export function livePreview(hooks: LivePreviewHooks): Extension {
   return [
     inlinePlugin(hooks),
+    texmarkLive(() => hooks.notePath()),
     embedVersion,
     blockField(hooks),
     clicks(hooks),

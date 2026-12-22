@@ -73,7 +73,7 @@
     {@const tab = app.active}
     <div class="banner" role="alert" data-testid="conflict-banner">
       {#if tab.conflict === "deleted"}
-        <span>This note was deleted or moved outside Cairn while you had unsaved edits.</span>
+        <span>This note was deleted or moved outside TeXnotes while you had unsaved edits.</span>
         <button class="btn" onclick={() => app.keepMine(tab)}>Save my version</button>
         <button class="btn" onclick={() => app.closeTab(tab, { skipSave: true })}>Discard and close</button>
       {:else}

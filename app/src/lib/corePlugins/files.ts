@@ -1,6 +1,6 @@
 // Folders and notes for the core plugins.
 
-import { isHidden, isInside, isMarkdown, join } from "../paths";
+import { NOTE_EXT, NOTE_EXT_RE, isHidden, isInside, isMarkdown, join } from "../paths";
 import { errorMessage, isCoreError } from "../types";
 import type { CoreHost } from "./core";
 
@@ -22,13 +22,24 @@ export function notesIn(folder: string, files: string[]): string[] {
 /** The path of a note named `name` (which may hold slashes for subfolders) in `folder`. */
 export function notePath(folder: string, name: string): string {
   const path = join(cleanFolder(folder), name.normalize("NFC"));
-  return isMarkdown(path) ? path : `${path}.md`;
+  return isMarkdown(path) ? path : `${path}.${NOTE_EXT}`;
 }
 
-/** A path to a note: the option's text, with ".md" added when it has no Markdown extension. */
+/**
+ * A note already in `files` with the name of `path` in any note extension
+ * (Day.tmd, Day.md, day.MD), so a note from before TeXmark opens instead of
+ * a second one being made. The exact path wins.
+ */
+export function existingNote(files: string[], path: string): string | null {
+  if (files.includes(path)) return path;
+  const key = path.replace(NOTE_EXT_RE, "").toLowerCase();
+  return files.find((f) => isMarkdown(f) && f.replace(NOTE_EXT_RE, "").toLowerCase() === key) ?? null;
+}
+
+/** A path to a note: the option's text, with ".tmd" added when it has no note extension. */
 export function noteOption(value: string): string {
   const path = cleanFolder(value);
-  return !path || isMarkdown(path) ? path : `${path}.md`;
+  return !path || isMarkdown(path) ? path : `${path}.${NOTE_EXT}`;
 }
 
 // What cairn-core (path.rs, validate_name) refuses in the name of a new file or folder.
@@ -63,10 +74,22 @@ export function folderCheck(value: string): { problem?: string } {
   return problem ? { problem } : {};
 }
 
+/**
+ * The template a template option names. Written without an extension
+ * (`Templates/Day`), it is the note there with any note extension, so a
+ * setting from before TeXmark still finds `Templates/Day.md`.
+ */
+export function templateNote(value: string, files: string[]): string {
+  const path = noteOption(value);
+  if (!path || isMarkdown(cleanFolder(value))) return path;
+  return existingNote(files, path) ?? path;
+}
+
 /** The Settings check of a template option: the note must be there. */
 export function templateCheck(value: string, host: CoreHost): { problem?: string } {
-  const template = noteOption(value);
-  return !template || host.files().includes(template) ? {} : { problem: `There is no note at ${template}.` };
+  const files = host.files();
+  const template = templateNote(value, files);
+  return !template || files.includes(template) ? {} : { problem: `There is no note at ${template}.` };
 }
 
 /**

@@ -1,4 +1,4 @@
-package app.cairn.notes
+package app.texmark.notes
 
 // Storage Access Framework bridge for Cairn vaults in user-picked folders.
 //

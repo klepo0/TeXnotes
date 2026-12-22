@@ -9,7 +9,8 @@ type StateInline = Parameters<Parameters<MD["inline"]["ruler"]["push"]>[1]>[0];
 type CoreState = Parameters<Parameters<MD["core"]["ruler"]["push"]>[1]>[0];
 import { splitWikilink, type LinkIndex } from "./links";
 import { vaultUrl } from "./backend";
-import { AUDIO_EXTS, IMAGE_EXTS, VIDEO_EXTS, extension, parent, resolveRelative } from "./paths";
+import { AUDIO_EXTS, IMAGE_EXTS, VIDEO_EXTS, extension, isTexmark, parent, resolveRelative } from "./paths";
+import { KINDS, PLAIN_KINDS, footnotesHtml, numberingOf, texmarkEnv, texmarkPlugin, titleBlockHtml, type LabelInfo } from "./texmark/render";
 
 export interface RenderContext {
   links: LinkIndex | null;
@@ -146,7 +147,7 @@ function taskListPlugin(md: MD) {
 }
 
 const md = new MarkdownIt({ html: true, linkify: true, typographer: false, breaks: false });
-md.use(wikilinkPlugin).use(tagPlugin).use(taskListPlugin);
+md.use(texmarkPlugin).use(wikilinkPlugin).use(tagPlugin).use(taskListPlugin);
 
 /**
  * YAML frontmatter at the top of a note: an optional BOM, a `---` line, then
@@ -237,17 +238,78 @@ export function headingsOf(src: string): { level: number; text: string; line: nu
 }
 
 const PURIFY_OPTS = {
-  ADD_ATTR: ["data-href", "data-tag", "data-target", "data-subpath", "data-path", "target"],
+  ADD_ATTR: ["data-href", "data-tag", "data-target", "data-subpath", "data-path", "data-ref", "data-line", "target"],
   ALLOWED_URI_REGEXP: /^(?:(?:https?|mailto|tel|vault):|[^a-z]|[a-z+.-]+(?:[^a-z+.\-:]|$))/i,
   FORBID_TAGS: ["style", "script", "iframe", "form"],
 };
 
+/**
+ * What Live Preview shows in place of the frontmatter: the title block of a
+ * paper-like .tmd note, else the properties box. Sanitized. `body` gives
+ * the note's own macros, as in the reading view.
+ */
+export function frontmatterHtml(yaml: string, sourcePath: string, body = ""): string {
+  const title = isTexmark(sourcePath) ? titleBlockHtml(yaml, md, { links: null, sourcePath, ...texmarkEnv(body, numberingOf(yaml), true) }) : "";
+  return title ? (DOMPurify.sanitize(title, PURIFY_OPTS) as unknown as string) : propertiesHtml(yaml);
+}
+
+/** What Live Preview needs to draw a TeXmark note: its blocks with their numbers, labels and macros. */
+export interface TexmarkLayout {
+  /** Line (0-based, in the whole note) of the first body line. */
+  bodyLine: number;
+  macros: Record<string, string>;
+  labels: Map<string, LabelInfo>;
+  /** Display maths: lines [from, to), and the TeX KaTeX should draw (numbers added). */
+  maths: { from: number; to: number; tex: string }[];
+  /** Theorem blocks: opening line, closing line (or null if unclosed) and the heading text. */
+  blocks: { open: number; close: number | null; head: string; kind: string | null; style: string }[];
+  /** Headings: line, number ("" when unnumbered). */
+  headings: { line: number; num: string }[];
+  /** Raw LaTeX environments (tikzpicture...): lines [from, to), left as source. */
+  raws: { from: number; to: number }[];
+}
+
+/** Lays out a note for Live Preview, with the same parser as the reading view. */
+export function texmarkLayout(src: string, sourcePath: string): TexmarkLayout {
+  const { body, frontmatter } = stripFrontmatter(src);
+  const bodyLine = src.slice(0, src.length - body.length).split("\n").length - 1;
+  const env = { links: null, sourcePath, ...texmarkEnv(body, numberingOf(frontmatter), isTexmark(sourcePath)) };
+  const toks = md.parse(body, env);
+  const out: TexmarkLayout = { bodyLine, macros: env.texmark.macros, labels: env.texmark.labels, maths: [], blocks: [], headings: [], raws: [] };
+  const stack: number[] = [];
+  for (const t of toks) {
+    if (t.type === "math_block" && t.map) {
+      out.maths.push({ from: t.map[0] + bodyLine, to: t.map[1] + bodyLine, tex: (t.meta as { prepared?: string }).prepared ?? t.content });
+    } else if (t.type === "tmd_block_open" && t.map) {
+      const m = t.meta as { name: string; title: string | null; kind: string | null; num: string };
+      const name = m.name.replace(/\*$/, "");
+      const head = name === "proof" ? m.title ?? "Proof" : m.kind ? `${KINDS[m.kind]}${m.num ? " " + m.num : ""}${m.title ? ` (${m.title})` : ""}` : name;
+      const style = name === "proof" ? "proof" : !m.kind ? "env" : ["remark", "note"].includes(m.kind) ? "remark" : PLAIN_KINDS.has(m.kind) ? "plain" : "definition";
+      stack.push(out.blocks.length);
+      // The closing line is where the block's lines end, when that line is a closing fence.
+      const closeLine = t.map[1] + bodyLine;
+      out.blocks.push({ open: t.map[0] + bodyLine, close: closeLine, head, kind: m.kind, style });
+    } else if (t.type === "heading_open" && t.map) {
+      out.headings.push({ line: t.map[0] + bodyLine, num: (t.meta as { num?: string } | null)?.num ?? "" });
+    } else if (t.type === "tmd_raw" && t.map) {
+      out.raws.push({ from: t.map[0] + bodyLine, to: t.map[1] + bodyLine });
+    } else if (t.type === "tmd_block_close") {
+      stack.pop();
+    }
+  }
+  return out;
+}
+
 /** Render without sanitizing (used in tests). */
 export function renderUnsafe(src: string, ctx: RenderContext = { links: null }): string {
   const { body, frontmatter } = stripFrontmatter(src);
-  const html = md.render(body, { ...ctx });
+  const env = { ...ctx, ...texmarkEnv(body, numberingOf(frontmatter), isTexmark(ctx.sourcePath ?? "")) };
+  const html = md.render(body, env) + footnotesHtml(env);
   // An empty block has nothing to show: Live Preview's empty box is only there to be clicked into.
   if (!ctx.properties || !frontmatter?.trim()) return html;
+  // A paper-like note (title, author, abstract) gets its title block, the rest the properties box.
+  const title = isTexmark(ctx.sourcePath ?? "") ? titleBlockHtml(frontmatter, md, env) : "";
+  if (title) return `${title}${html}`;
   return `<div class="md-props">${propertiesHtml(frontmatter)}</div>${html}`;
 }
 

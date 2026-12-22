@@ -19,6 +19,7 @@ mod listing;
 #[cfg(any(target_os = "android", test))]
 mod local_network;
 mod sync;
+mod texmark;
 #[cfg(desktop)]
 mod watcher;
 #[cfg(any(windows, test))]
@@ -211,6 +212,8 @@ pub fn run() {
             commands::graph,
             commands::note_info,
             commands::open_externally,
+            texmark::export_latex,
+            texmark::build_pdf,
             commands::open_externally_check,
             commands::reveal_in_file_manager,
             commands::sync_status,
@@ -232,7 +235,7 @@ pub fn run() {
             session_end_ui::session_moved,
         ])
         .run(tauri::generate_context!())
-        .expect("error while running Cairn");
+        .expect("error while running TeXnotes");
 }
 
 #[cfg(test)]
@@ -252,8 +255,8 @@ mod tests {
     }
 
     /// Without these keys the Windows installer and uninstaller show NSIS's
-    /// own icon and plain pages. NSIS takes only BMP images; icons/logo.py
-    /// draws them at the sizes it expects.
+    /// own icon and plain pages. NSIS takes only BMP images, made from
+    /// icons/icon.svg at the sizes it expects.
     #[test]
     fn the_windows_installer_shows_the_cairn_icon_and_images() {
         use std::path::Path;
@@ -282,8 +285,8 @@ mod tests {
         let hooks = config.bundle.windows.nsis.and_then(|n| n.installer_hooks).expect("installerHooks is set");
         let text = std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(hooks)).unwrap();
         assert!(text.contains("!define MUI_CUSTOMFUNCTION_GUIINIT CairnDropStaleUninstallEntry"));
-        assert!(text.contains(r"Software\Microsoft\Windows\CurrentVersion\Uninstall\Cairn"));
-        assert_eq!(config.product_name.as_deref(), Some("Cairn"), "the hooks spell out the product name in the key");
+        assert!(text.contains(r"Software\Microsoft\Windows\CurrentVersion\Uninstall\TeXnotes"));
+        assert_eq!(config.product_name.as_deref(), Some("TeXnotes"), "the hooks spell out the product name in the key");
     }
 
     /// A guard of the update hook in windows/hooks.nsh (CI runs the installer

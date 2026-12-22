@@ -55,7 +55,11 @@
     } else {
       const href = a.getAttribute("href") ?? "";
       if (/^[a-z][a-z0-9+.-]*:/i.test(href)) app.openUrl(href);
-      else if (href && !href.startsWith("#")) {
+      else if (href.startsWith("#") && href.length > 1) {
+        // A reference or footnote in this note: scroll to it, inside this preview only.
+        const id = decodeURIComponent(href.slice(1));
+        (e.currentTarget as HTMLElement).querySelector(`[id="${CSS.escape(id)}"]`)?.scrollIntoView({ block: "center" });
+      } else if (href && !href.startsWith("#")) {
         const [p, sub] = href.split("#");
         app.openLink(decodeURIComponent(p), sub ? decodeURIComponent(sub) : null, false, "markdown");
       }
