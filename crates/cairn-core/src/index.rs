@@ -32,7 +32,7 @@ pub struct PreparedNote {
 
 impl PreparedNote {
     pub fn new(path: &str, content: String) -> PreparedNote {
-        let parsed = parse::parse(&content);
+        let parsed = parse::parse_note(&content, vpath::is_texmark(path));
         // Frontmatter is included so property values are searchable.
         let doc = search::PreparedDoc::new(vpath::stem(path), &content);
         PreparedNote { parsed, content, doc }

@@ -163,11 +163,22 @@ describe("sections, references and the rest", () => {
     expect(html).toContain('<li id="tmd-fn-2">Two.');
   });
 
-  it("drops % comments, but not 50% or \\%", () => {
-    const html = md("a % hidden\nb 50% c \\% d\n% whole line\ne\n");
+  it("drops % comments in .tmd notes, but not 50% or \\%", () => {
+    const html = tmd("a % hidden\nb 50% c \\% d\n% whole line\ne\n");
     expect(html).not.toContain("hidden");
     expect(html).not.toContain("whole line");
     expect(html).toContain("50% c % d");
+  });
+
+  it("keeps % as text in plain Markdown notes, as Cairn did", () => {
+    const src = "Use %PATH% and see [[Setup]].\n% not a comment here\n";
+    const html = md(src);
+    expect(html).toContain("Use %PATH% and see");
+    expect(html).toContain('data-href="Setup"');
+    expect(html).toContain("% not a comment here");
+    const layout = texmarkLayout(src, "note.md");
+    expect(layout.maths).toEqual([]);
+    expect(tmd(src)).not.toContain("PATH");
   });
 
   it("reads LaTeX text commands and characters in prose", () => {

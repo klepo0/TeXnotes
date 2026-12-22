@@ -90,6 +90,11 @@ pub fn is_markdown(p: &str) -> bool {
     matches!(extension(p).as_deref(), Some("tmd") | Some("md") | Some("markdown"))
 }
 
+/// A TeXmark note (`.tmd`): `%` starts a comment there.
+pub fn is_texmark(p: &str) -> bool {
+    extension(p).as_deref() == Some("tmd")
+}
+
 /// Join a folder and a name. `join("", "a")` is `"a"`.
 pub fn join(dir: &str, name: &str) -> String {
     if dir.is_empty() {
@@ -282,6 +287,7 @@ mod tests {
         assert_eq!(extension("x/Y.MD").as_deref(), Some("md"));
         assert!(is_markdown("x.Md"));
         assert!(is_markdown("x.tmd"));
+        assert!(is_texmark("a/X.TMD") && !is_texmark("x.md"));
         assert!(is_markdown("x.TMD"));
         assert!(!is_markdown("x.png"));
         assert!(is_hidden(".cairn/settings.json"));

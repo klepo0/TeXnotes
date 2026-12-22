@@ -224,7 +224,14 @@ pub fn split_wikilink_inner(inner: &str) -> (String, Option<String>, Option<Stri
     )
 }
 
+/// A plain Markdown note, as Cairn reads it: `%` is text.
 pub fn parse(content: &str) -> ParsedNote {
+    parse_note(content, false)
+}
+
+/// The note `content`; `texmark` for a .tmd note, where `%` starts a comment
+/// that holds no links or tags.
+pub fn parse_note(content: &str, texmark: bool) -> ParsedNote {
     let mut out = ParsedNote::default();
     let lines = LineIndex::new(content);
 
@@ -315,7 +322,7 @@ pub fn parse(content: &str) -> ParsedNote {
             _ => {}
         }
     }
-    tex_skips(content, body_start, &mut skip);
+    tex_skips(content, body_start, texmark, &mut skip);
     let skip = merge_ranges(skip);
 
     for cap in WIKILINK_RE.captures_iter(content) {
@@ -388,11 +395,11 @@ pub fn parse(content: &str) -> ParsedNote {
     out
 }
 
-/// TeXmark: `%` comments (to the end of the line, not after a digit or a
-/// backslash), `\(...\)`, and `\[...\]` and display environments such as
+/// TeXmark: in .tmd notes (`comments`), `%` comments (to the end of the
+/// line, not after a digit or a backslash); in every note `\(...\)`, and `\[...\]` and display environments such as
 /// `\begin{align}` at the start of a line hold no links or tags. Code is
 /// already in `skip`.
-fn tex_skips(content: &str, body_start: usize, skip: &mut Vec<Range<usize>>) {
+fn tex_skips(content: &str, body_start: usize, comments: bool, skip: &mut Vec<Range<usize>>) {
     let bytes = content.as_bytes();
     let code = merge_ranges(skip.clone());
     let mut i = body_start;
@@ -402,7 +409,7 @@ fn tex_skips(content: &str, body_start: usize, skip: &mut Vec<Range<usize>>) {
             i += 1;
             continue;
         }
-        if c == b'%' && !escaped(content, i) && !(i > 0 && bytes[i - 1].is_ascii_digit()) {
+        if comments && c == b'%' && !escaped(content, i) && !(i > 0 && bytes[i - 1].is_ascii_digit()) {
             let end = content[i..].find('\n').map_or(content.len(), |n| i + n);
             skip.push(i..end);
             i = end;
@@ -516,9 +523,19 @@ mod tests {
     #[test]
     fn texmark_maths_and_comments_hold_no_links() {
         let src = "a $[[A]]$ b\n$$\n[[B]] #t1\n$$\n\\begin{align}\n[[C]]\n\\end{align}\nc % [[D]] #t2\n50% [[E]]\n\\(x [[F]]\\) \\%[[G]]\n";
-        let p = parse(src);
+        let p = parse_note(src, true);
         assert_eq!(targets(&p), vec!["E", "G"]);
         assert!(p.tags.is_empty());
+    }
+
+    #[test]
+    fn percent_is_text_in_markdown_notes() {
+        // Plain .md notes read as in Cairn: `%` starts no comment.
+        let src = "Use %PATH% and see [[Setup]]. #env\n";
+        let p = parse(src);
+        assert_eq!(targets(&p), vec!["Setup"]);
+        assert_eq!(p.tags.len(), 1);
+        assert!(targets(&parse_note(src, true)).is_empty());
     }
 
     #[test]

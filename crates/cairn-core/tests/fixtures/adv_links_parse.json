@@ -384,7 +384,13 @@
       "hasFrontmatter": false,
       "md": [],
       "src": "%% [[Comment]] %%",
-      "wiki": []
+      "wiki": [
+        {
+          "embed": false,
+          "subpath": null,
+          "target": "Comment"
+        }
+      ]
     },
     {
       "bodyStart": 0,

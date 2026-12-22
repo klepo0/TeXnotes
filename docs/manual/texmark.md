@@ -52,7 +52,7 @@ In `.tmd` notes, `#`, `##` and `###` headings are numbered 1, 1.1, 1.1.1. `# Tit
 
 ## Other LaTeX in prose
 
-`\emph`, `\textit`, `\textbf`, `\texttt`, `\textsc`, `\underline`, `\url`, `\href`, `\\` (a line break), `~`, `--`, `---` and ` ``quotes'' ` are shown as they print. `%` starts a comment that runs to the end of the line (except right after a digit, as in `50%`). Lines such as `\usepackage{…}` and `\begin{center}` are hidden in the reading view. Environments the app cannot draw, such as `tikzpicture` and `tabular`, are shown as their source in a box marked "shown in the PDF".
+`\emph`, `\textit`, `\textbf`, `\texttt`, `\textsc`, `\underline`, `\url`, `\href`, `\\` (a line break), `~`, `--`, `---` and ` ``quotes'' ` are shown as they print. In `.tmd` notes, `%` starts a comment that runs to the end of the line (except right after a digit, as in `50%`); in `.md` notes it is ordinary text, as in Cairn. Lines such as `\usepackage{…}` and `\begin{center}` are hidden in the reading view. Environments the app cannot draw, such as `tikzpicture` and `tabular`, are shown as their source in a box marked "shown in the PDF".
 
 Links, tags and wikilinks inside maths or comments are not links: the backlinks, the graph and search's tag list leave them out.
 
@@ -62,7 +62,7 @@ A `.tmd` note whose frontmatter has a `title`, `author` or `abstract` shows them
 
 ## Export to LaTeX and Build PDF
 
-- **Export to LaTeX** (command palette) writes the note as a complete LaTeX document, `Note.tex`, next to `Note.tmd`, over an older one.
-- **Build PDF with LaTeX** (Ctrl+Shift+B, desktop only) builds `Note.pdf` next to the note and opens it. It runs `latexmk` from your own LaTeX (TeX Live or MiKTeX), in the app's cache folder, so the notebook gets only the PDF. Figures and `.bib` files are found next to the note. When LaTeX fails, the error and the lines after it are shown.
+- **Export to LaTeX** (command palette) writes the note as a complete LaTeX document, `Note.tex`, next to `Note.tmd`. Its first line says it was made from `Note.tmd`, and a later export replaces it. TeXnotes never replaces a `Note.tex` it didn't make from this note (your own, or one exported from `Note.md`): it writes `Note.tmd.tex` instead, and if that is taken too, it asks you to move or rename one.
+- **Build PDF with LaTeX** (Ctrl+Shift+B, desktop only) builds `Note.pdf` next to the note and opens it. As with Export, it replaces only a PDF it built itself from this note, and otherwise writes `Note.tmd.pdf`. It runs `latexmk` from your own LaTeX (TeX Live or MiKTeX), in the app's cache folder, so the notebook gets only the PDF. Figures and `.bib` files are found next to the note. When LaTeX fails, the error and the lines after it are shown.
 
 Both use texmark.js, the converter of the TeXmark VS Code extension, so a note gives the same LaTeX in both. The settings folder of a notebook is still called `.cairn`, as in Cairn.

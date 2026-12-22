@@ -324,11 +324,17 @@ function mathInline(state: StateInline, silent: boolean): boolean {
   return true;
 }
 
-/** `%` comment to the end of the line, except after a digit (`50%`). */
+/** Whether the note being rendered is a TeXmark (.tmd) note. Plain Markdown notes keep Cairn's rules: `%` is text there. */
+function tmdNote(env: unknown): boolean {
+  return !!(env as { texmarkSections?: boolean } | undefined)?.texmarkSections;
+}
+
+/** `%` comment to the end of the line, except after a digit (`50%`). Only in .tmd notes. */
 function comment(state: StateInline, silent: boolean): boolean {
   const src = state.src;
   const pos = state.pos;
   if (src.charCodeAt(pos) !== 0x25 /* % */) return false;
+  if (!tmdNote(state.env)) return false;
   if (pos > 0 && /\d/.test(src[pos - 1])) return false;
   let end = src.indexOf("\n", pos);
   if (end < 0 || end > state.posMax) end = state.posMax;
@@ -641,8 +647,9 @@ function hiddenLines(state: StateBlock, startLine: number, endLine: number, sile
   return true;
 }
 
-/** A line that is only a `%` comment, at the start of a block. Inside a paragraph the inline rule drops it. */
+/** A line that is only a `%` comment, at the start of a block, in a .tmd note. Inside a paragraph the inline rule drops it. */
 function commentLine(state: StateBlock, startLine: number, _endLine: number, silent: boolean): boolean {
+  if (!tmdNote(state.env)) return false;
   const first = state.src.slice(state.bMarks[startLine] + state.tShift[startLine], state.eMarks[startLine]);
   if (!first.startsWith("%")) return false;
   if (!silent) state.line = startLine + 1;
@@ -920,7 +927,7 @@ export function texmarkPlugin(md: MD) {
   };
 }
 
-/** A fresh env for one render: macros and labels of the note, its numbering setting, and whether sections are numbered (.tmd notes). */
+/** A fresh env for one render: macros and labels of the note, its numbering setting, and whether it is a .tmd note (`sections`: numbered sections, `%` comments). */
 export function texmarkEnv(
   src: string,
   numbering?: string,
