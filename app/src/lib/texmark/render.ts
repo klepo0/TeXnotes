@@ -772,9 +772,9 @@ function numberCore(state: CoreState) {
   const env = state.env as { texmark?: TexmarkEnv; texmarkNumbering?: string; texmarkSections?: boolean };
   const tm = env.texmark;
   if (!tm) return;
-  const global = env.texmarkNumbering === "global";
-  // Plain Markdown notes keep their headings as written.
+  // Plain Markdown notes keep their headings as written, and count theorems through the note.
   const numberSections = env.texmarkSections === true;
+  const global = env.texmarkNumbering === "global" || !numberSections;
   const secs = [0, 0, 0, 0, 0];
   let thm = 0;
   tm.eq = 0;

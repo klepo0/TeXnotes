@@ -18,7 +18,7 @@ export function fontNameProblem(name: unknown): string | null {
   if (typeof name !== "string" || !name.trim()) return "The font has no file name.";
   if (/[\\/\0]/.test(name) || name.startsWith(".")) return "A font file name cannot contain slashes or start with a dot.";
   const ext = name.slice(name.lastIndexOf(".") + 1).toLowerCase();
-  if (!name.includes(".") || !(FONT_EXTENSIONS as readonly string[]).includes(ext)) return "Cairn takes woff2, woff, ttf and otf font files.";
+  if (!name.includes(".") || !(FONT_EXTENSIONS as readonly string[]).includes(ext)) return "TeXmark Notes takes woff2, woff, ttf and otf font files.";
   return null;
 }
 
@@ -36,7 +36,7 @@ export function fontFormat(bytes: Uint8Array): "woff2" | "woff" | "truetype" | "
 
 /** Why a font file of `size` bytes is too large, or null. */
 export function fontSizeProblem(size: number): string | null {
-  return size > MAX_FONT_BYTES ? `The font file is ${Math.ceil(size / 2 ** 20)} MB; Cairn takes font files up to 20 MB.` : null;
+  return size > MAX_FONT_BYTES ? `The font file is ${Math.ceil(size / 2 ** 20)} MB; TeXmark Notes takes font files up to 20 MB.` : null;
 }
 
 /** Why `bytes` are not a font file Cairn takes, or null. */

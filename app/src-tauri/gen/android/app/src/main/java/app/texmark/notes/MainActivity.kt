@@ -1,4 +1,4 @@
-package app.cairn.notes
+package app.texmark.notes
 
 import android.content.res.Configuration
 import android.os.Bundle

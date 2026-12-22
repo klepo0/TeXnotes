@@ -12,7 +12,7 @@ To update, run the installer of the new version. Over an older Cairn it installs
 
 ## App data and uninstalling
 
-Cairn keeps its own files (the recent notebooks, plugin approvals and sync state) in `%APPDATA%\app.cairn.notes`, and the data of its window, such as each notebook's open tabs, in `%LOCALAPPDATA%\app.cairn.notes`. Uninstalling leaves both unless you tick "Delete the application data", and never touches your notebooks. It also leaves the registry key `HKCU\Software\cairn\Cairn`, where the installer keeps the install folder, unless you tick that box.
+Cairn keeps its own files (the recent notebooks, plugin approvals and sync state) in `%APPDATA%\app.texmark.notes`, and the data of its window, such as each notebook's open tabs, in `%LOCALAPPDATA%\app.texmark.notes`. Uninstalling leaves both unless you tick "Delete the application data", and never touches your notebooks. It also leaves the registry key `HKCU\Software\cairn\Cairn`, where the installer keeps the install folder, unless you tick that box.
 
 ## Deleted notes
 

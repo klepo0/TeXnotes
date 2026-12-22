@@ -579,12 +579,12 @@
           </div>
         {:else}
           <p class="muted">
-            Sync keeps this notebook in step with your other devices through your own Cairn server. Notes are encrypted on this
+            Sync keeps this notebook in step with your other devices through your own TeXmark Notes server. Notes are encrypted on this
             device with your passphrase before they are sent; the server only stores encrypted data.
           </p>
           <form class="sync-form" onsubmit={(e) => { e.preventDefault(); void connectSync(); }}>
             <!-- No automatic capitals or corrections: a vault name typed as "Notes" instead of "notes" is another vault.
-                 inputmode, not type="url": the browser would refuse a URL without http(s):// before Cairn can explain it. -->
+                 inputmode, not type="url": the browser would refuse a URL without http(s):// before TeXmark Notes can explain it. -->
             <label>Server URL<input class="text-input" inputmode="url" placeholder="https://notes.example.com" bind:value={form.server} required autocapitalize="off" autocorrect="off" spellcheck="false" data-testid="sync-server" /></label>
             <label>Access token<input class="text-input" type="password" placeholder="CAIRN_TOKENS value on the server" bind:value={form.token} required data-testid="sync-token" /></label>
             <label>Notebook name on the server<input class="text-input" bind:value={form.vaultId} pattern="[A-Za-z0-9_-]{'{'}1,64{'}'}" required autocapitalize="off" autocorrect="off" spellcheck="false" data-testid="sync-vault" /></label>
@@ -604,7 +604,7 @@
         {/if}
       {:else if section === "core-plugins"}
         <h3>Core plugins</h3>
-        <p class="muted">Optional features that come with Cairn. They need no approval, and their settings are saved in this notebook.</p>
+        <p class="muted">Optional features that come with TeXmark Notes. They need no approval, and their settings are saved in this notebook.</p>
         {#each CORE_PLUGINS as p (p.id)}
           {@const on = corePluginOn(p)}
           <div class="row" data-testid="core-plugin-row" data-id={p.id}>

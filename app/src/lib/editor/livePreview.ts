@@ -31,7 +31,7 @@ import type { SyntaxNode, Tree } from "@lezer/common";
 import { vaultUrl } from "../backend";
 import { fillEmbeds } from "../embeds";
 import { trimLink, type LinkIndex } from "../links";
-import { FRONTMATTER_RE, propertiesHtml, renderMarkdownSync } from "../markdown";
+import { FRONTMATTER_RE, frontmatterHtml, propertiesHtml, renderMarkdownSync } from "../markdown";
 import { AUDIO_EXTS, IMAGE_EXTS, VIDEO_EXTS, extension, parent, resolveRelative } from "../paths";
 import { embeddedImageAt } from "../opening";
 import type { LinkKind } from "../types";
@@ -588,7 +588,7 @@ function blocksIn(
   const fm = from === 0 ? frontmatter(doc) : null;
   if (fm && !rangeTouchesLines(state, 0, fm.to, active)) {
     decos.push(
-      Decoration.replace({ widget: new HtmlBlockWidget(propertiesHtml(fm.yaml), "cm-lp-props", 1), block: true }).range(0, fm.to),
+      Decoration.replace({ widget: new HtmlBlockWidget(frontmatterHtml(fm.yaml, hooks.notePath()), "cm-lp-props", 1), block: true }).range(0, fm.to),
     );
   }
 

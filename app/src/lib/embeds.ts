@@ -48,13 +48,13 @@ async function cardText(path: string): Promise<string> {
   const kind = extension(path) ? `${extension(path).toUpperCase()} file` : "File";
   // Android cannot hand files to other apps yet (a tap on the title only
   // shows a toast).
-  if (isMobile) return `${kind}. On Android, Cairn cannot open it in another app yet.`;
+  if (isMobile) return `${kind}. On Android, TeXmark Notes cannot open it in another app yet.`;
   // The desktop opens only some types (open_externally decides).
   const check = await backend.openExternallyCheck(path).catch(() => null);
   if (check === "opens") return `${kind}, opens in another app.`;
-  if (check === "type") return `${kind}. Cairn does not open this type of file in another app.`;
-  if (check === "linktype") return `${kind}. Cairn does not open it in another app, because it links to a type of file that Cairn does not open.`;
-  if (check === "executable") return `${kind}. Cairn does not open it in another app, because it is marked as executable.`;
+  if (check === "type") return `${kind}. TeXmark Notes does not open this type of file in another app.`;
+  if (check === "linktype") return `${kind}. TeXmark Notes does not open it in another app, because it links to a type of file that TeXmark Notes does not open.`;
+  if (check === "executable") return `${kind}. TeXmark Notes does not open it in another app, because it is marked as executable.`;
   if (check === "path") return `${kind}. Windows apps cannot open it at this path.`;
   return `${kind}.`;
 }

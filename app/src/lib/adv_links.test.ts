@@ -264,7 +264,7 @@ describe("autocomplete link text round trip", () => {
     expect(indexFor({ files: ["x.md.md"] }).linkText("x.md.md")).toBe("x.md.md");
   });
 
-  it("FINDING-184: a file whose name contains # | [ or ] (created outside Cairn) gets no link text, not a link to another file", () => {
+  it("FINDING-184: a file whose name contains # | [ or ] (created outside TeXmark Notes) gets no link text, not a link to another file", () => {
     // No wikilink can name these: [[C# notes]] is C with the heading "notes".
     // The autocomplete leaves them out.
     const idx = indexFor({ files: ["C# notes.md", "C.md", "a|b.md", "x[1].md"] });

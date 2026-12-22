@@ -19,7 +19,7 @@ const APK = path.join(ROOT, "app/src-tauri/gen/android/app/build/outputs/apk/uni
 const SERVER = path.join(ROOT, "target/debug/cairn-server");
 const SYNC_DIR = path.join(ROOT, "target/debug/examples/sync_dir");
 const SHOTS = path.join(ROOT, "e2e/.tmp");
-const PKG = "app.cairn.notes";
+const PKG = "app.texmark.notes";
 const TOKEN = "android-e2e-token-0123456789";
 const PASS = "android e2e passphrase";
 const PORT = 19000 + Math.floor(Math.random() * 500);
@@ -104,7 +104,7 @@ test("create a vault on the device with touch", async () => {
   typeOnDevice("Phone notes");
   adb("shell", "input", "keyevent", "KEYCODE_ENTER");
   await page.waitFor(`!!document.querySelector('[data-testid=mobile-files]')`);
-  vaultDir = await eventually(() => runAs("ls -d /data/user/0/app.cairn.notes/vaults/*").trim(), {
+  vaultDir = await eventually(() => runAs("ls -d /data/user/0/app.texmark.notes/vaults/*").trim(), {
     message: "vault folder created",
   });
   assert.match(vaultDir, /Phone notes$/);

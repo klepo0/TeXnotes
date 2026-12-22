@@ -113,6 +113,10 @@ describe("theorem blocks", () => {
     expect(html).toContain('class="tmd-thm tmd-remark tmd-kind-remark"');
   });
 
+  it("counts through the note in Markdown notes, which have no section numbers", () => {
+    expect(md("::: lemma\nA.\n:::\n\n::: theorem\nB.\n:::\n")).toMatch(/Lemma 1\.[\s\S]*Theorem 2\./);
+  });
+
   it("numbers globally with numbering: global", () => {
     const html = tmd(`---\nnumbering: global\n---\n${src}`);
     expect(html).toContain("Theorem 1 (Main).");

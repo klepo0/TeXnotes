@@ -16,7 +16,7 @@ export const APK = path.join(ROOT, "app/src-tauri/gen/android/app/build/outputs/
 export const SERVER = path.join(ROOT, "target/debug/cairn-server");
 export const SYNC_DIR = path.join(ROOT, "target/debug/examples/sync_dir");
 export const SHOTS = path.join(ROOT, "e2e/.tmp/AN");
-export const PKG = "app.cairn.notes";
+export const PKG = "app.texmark.notes";
 export const APP_DATA = `/data/user/0/${PKG}`;
 
 fs.mkdirSync(SHOTS, { recursive: true });

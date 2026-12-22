@@ -758,7 +758,7 @@ pub async fn open_externally(state: State<'_, AppState>, path: String) -> CmdRes
     let refusal = match open_check(&p).map_err(|e| CoreError::io(&path, e))? {
         OpenCheck::Opens => None,
         OpenCheck::Type | OpenCheck::LinkType => Some(
-            "Cairn does not open programs, scripts or unknown file types. Use Reveal in file manager to open it yourself.",
+            "TeXmark Notes does not open programs, scripts or unknown file types. Use Reveal in file manager to open it yourself.",
         ),
         OpenCheck::Executable => Some("it is marked as executable. Use Reveal in file manager to open it yourself."),
         OpenCheck::NotFile => Some("it is not a file."),

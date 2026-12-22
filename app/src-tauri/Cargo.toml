@@ -3,7 +3,7 @@ name = "cairn"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Cairn: local-first Markdown notes"
+description = "TeXmark Notes: local-first notes in TeXmark, based on Cairn"
 default-run = "cairn"
 
 [lib]

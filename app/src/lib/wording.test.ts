@@ -217,7 +217,7 @@ describe("the word for the folder of notes", () => {
     const texts = hits.map((h) => h.text);
     expect(texts).toContain("Open folder as notebook");
     expect(texts).toContain("the notebook folder looks empty or missing, so nothing was synced. If you deleted every note on purpose, add a note and sync again");
-    expect(texts).toContain("Cairn");
+    expect(texts).toContain("TeXmark Notes");
     expect(old.length).toBeGreaterThan(0);
   });
 

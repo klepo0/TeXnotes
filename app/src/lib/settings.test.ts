@@ -234,7 +234,7 @@ describe("the font file (textFont)", () => {
       ["Missing.woff2", "It is not in .cairn/fonts/."],
       ["Fake.ttf", "This is not a woff2, woff, ttf or otf font file."],
       ["Broken.woff", "The web view cannot read the font in this file."],
-      ["Inter.ttc", "Cairn takes woff2, woff, ttf and otf font files."],
+      ["Inter.ttc", "TeXmark Notes takes woff2, woff, ttf and otf font files."],
       ["../Inter.ttf", "A font file name cannot contain slashes or start with a dot."],
     ];
     for (const [name, why] of cases) {

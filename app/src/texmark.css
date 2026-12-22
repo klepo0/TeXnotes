@@ -5,10 +5,25 @@
 .cm-tmd-math .katex {
   font-size: 1.12em;
 }
-.tmd-display {
+.tmd-display,
+.cm-tmd-display {
   margin: 0.8em 0;
   overflow-x: auto;
   overflow-y: hidden;
+  /* KaTeX's boxes stick out a pixel or two: no scrollbar for that, one on hover for a wide formula. */
+  scrollbar-width: none;
+}
+.tmd-display::-webkit-scrollbar,
+.cm-tmd-display::-webkit-scrollbar {
+  height: 0;
+}
+.tmd-display:hover,
+.cm-tmd-display:hover {
+  scrollbar-width: thin;
+}
+.tmd-display:hover::-webkit-scrollbar,
+.cm-tmd-display:hover::-webkit-scrollbar {
+  height: 6px;
 }
 .tmd-display .katex-display {
   margin: 0;
@@ -140,9 +155,8 @@ a.tmd-ref.is-unresolved {
 }
 .cm-tmd-display {
   display: block;
+  margin: 0;
   padding: 0.3em 0;
-  overflow-x: auto;
-  overflow-y: hidden;
   cursor: text;
 }
 .cm-tmd-display .katex-display {
@@ -207,4 +221,8 @@ a.tmd-ref.is-unresolved {
 .cm-tmd-secnum {
   color: var(--text-muted);
   margin-right: 0.15em;
+}
+.cm-lp-props .tmd-titleblock {
+  white-space: normal;
+  font-family: var(--font-text);
 }

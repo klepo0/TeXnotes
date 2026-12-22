@@ -20,7 +20,7 @@ Function CairnDropStaleUninstallEntry
   Push $0
   Push $1
   Push $2
-  ReadRegStr $0 SHCTX "Software\Microsoft\Windows\CurrentVersion\Uninstall\Cairn" "UninstallString"
+  ReadRegStr $0 SHCTX "Software\Microsoft\Windows\CurrentVersion\Uninstall\TeXmark Notes" "UninstallString"
   ; The value is the uninstaller's path in quotes; leave anything else alone.
   StrCpy $1 $0 1
   StrCmp $1 '"' 0 done
@@ -32,18 +32,18 @@ Function CairnDropStaleUninstallEntry
   StrCmp $1 '"' 0 done
   StrCpy $0 $0 $2
   IfFileExists $0 done
-  DeleteRegKey SHCTX "Software\Microsoft\Windows\CurrentVersion\Uninstall\Cairn"
+  DeleteRegKey SHCTX "Software\Microsoft\Windows\CurrentVersion\Uninstall\TeXmark Notes"
   done:
   Pop $2
   Pop $1
   Pop $0
 FunctionEnd
 
-; An update over an older Cairn in the same folder goes from the Welcome page
+; An update over an older TeXmark Notes in the same folder goes from the Welcome page
 ; straight to Installing, as "Do not uninstall" on Tauri's "Already Installed"
 ; page would. That page preselects "Uninstall before installing", which runs
 ; the old version's uninstaller in a second window: it offers to delete the
-; app data, unpins Cairn from the taskbar and makes its shortcuts again. This
+; app data, unpins TeXmark Notes from the taskbar and makes its shortcuts again. This
 ; jumps only when the uninstall entry names the folder .onInit restored and
 ; this setup is newer than the entry's version: the same version, a downgrade,
 ; another folder (/D=) or an entry without a version get Tauri's page. Unlike
@@ -57,10 +57,10 @@ FunctionEnd
 Function CairnUpdateInPlace
   Push $0
   Push $1
-  ReadRegStr $0 SHCTX "Software\Microsoft\Windows\CurrentVersion\Uninstall\Cairn" "UninstallString"
+  ReadRegStr $0 SHCTX "Software\Microsoft\Windows\CurrentVersion\Uninstall\TeXmark Notes" "UninstallString"
   StrCmp $0 '"$INSTDIR\uninstall.exe"' 0 done
   IfFileExists "$INSTDIR\uninstall.exe" 0 done
-  ReadRegStr $0 SHCTX "Software\Microsoft\Windows\CurrentVersion\Uninstall\Cairn" "DisplayVersion"
+  ReadRegStr $0 SHCTX "Software\Microsoft\Windows\CurrentVersion\Uninstall\TeXmark Notes" "DisplayVersion"
   StrCmp $0 "" done
   ClearErrors
   ; Tauri's VIProductVersion "x.y.z.0" is also this setup's file version.

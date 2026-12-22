@@ -243,6 +243,15 @@ const PURIFY_OPTS = {
   FORBID_TAGS: ["style", "script", "iframe", "form"],
 };
 
+/**
+ * What Live Preview shows in place of the frontmatter: the title block of a
+ * paper-like .tmd note, else the properties box. Sanitized.
+ */
+export function frontmatterHtml(yaml: string, sourcePath: string): string {
+  const title = isTexmark(sourcePath) ? titleBlockHtml(yaml, md, { links: null, sourcePath, ...texmarkEnv("", numberingOf(yaml), true) }) : "";
+  return title ? (DOMPurify.sanitize(title, PURIFY_OPTS) as unknown as string) : propertiesHtml(yaml);
+}
+
 /** What Live Preview needs to draw a TeXmark note: its blocks with their numbers, labels and macros. */
 export interface TexmarkLayout {
   /** Line (0-based, in the whole note) of the first body line. */

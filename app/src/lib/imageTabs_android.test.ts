@@ -67,7 +67,7 @@ describe("opening files on Android", () => {
   });
 
   it("keeps the toast for other attachments and never calls the default app", async () => {
-    const toast = "doc.pdf is an attachment. On Android, Cairn cannot open attachments in other apps yet.";
+    const toast = "doc.pdf is an attachment. On Android, TeXmark Notes cannot open attachments in other apps yet.";
     await app.openNote("doc.pdf");
     expect(app.toasts.map((t) => t.message)).toEqual([toast]);
     app.toasts = [];

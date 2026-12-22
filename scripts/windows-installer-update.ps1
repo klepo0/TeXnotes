@@ -117,7 +117,7 @@ public static class Win {
 $setup = (Get-ChildItem target/release/bundle/nsis/*-setup.exe | Select-Object -First 1).FullName
 $version = (Get-Content app/src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
 $entry = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Cairn'
-$data = @("$env:APPDATA\app.cairn.notes", "$env:LOCALAPPDATA\app.cairn.notes")
+$data = @("$env:APPDATA\app.texmark.notes", "$env:LOCALAPPDATA\app.texmark.notes")
 $startMenu = "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Cairn.lnk"
 $failed = [System.Collections.Generic.List[string]]::new()
 

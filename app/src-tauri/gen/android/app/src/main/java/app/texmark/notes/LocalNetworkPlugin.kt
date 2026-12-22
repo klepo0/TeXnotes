@@ -1,4 +1,4 @@
-package app.cairn.notes
+package app.texmark.notes
 
 // Local network permission for sync.
 //
