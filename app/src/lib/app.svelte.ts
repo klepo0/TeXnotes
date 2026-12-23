@@ -284,6 +284,7 @@ class App {
       noteTitle: () => (this.active?.kind === "note" ? this.active.title : ""),
       saveFiles: (files) => this.saveAttachments(files),
       readText: (path) => backend.readNote(path, true).then((r) => r.content, () => null),
+      vaultKey: () => this.vault?.root ?? "",
     };
   }
 

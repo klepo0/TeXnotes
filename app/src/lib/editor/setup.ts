@@ -71,6 +71,8 @@ export interface EditorHooks {
   saveFiles(files: File[]): Promise<string>;
   /** A vault file's text (a .bib file for the citation autocomplete), or null. */
   readText?(path: string): Promise<string | null>;
+  /** Which notebook is open (its folder). */
+  vaultKey?(): string;
 }
 
 /** Marks transactions that load content from disk (not user edits). */

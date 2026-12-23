@@ -50,8 +50,13 @@ async function pick(text: string, label: string, h: LatexHooks = hooks()): Promi
   expect(c, `${label} offered`).toBeTruthy();
   let { state } = stateOf(text);
   const view = { state, dispatch: (tr: Transaction) => (view.state = state = tr.state) } as unknown as EditorView & { state: EditorState };
-  if (typeof c.apply === "function") c.apply(view, c, r!.from, state.selection.main.head);
-  else view.dispatch(state.update({ changes: { from: r!.from, to: state.selection.main.head, insert: c.apply ?? c.label } }));
+  const to = r!.to ?? state.selection.main.head;
+  if (typeof c.apply === "function") c.apply(view, c, r!.from, to);
+  else {
+    // As CodeMirror inserts a plain completion: the cursor goes after it.
+    const insert = c.apply ?? c.label;
+    view.dispatch(state.update({ changes: { from: r!.from, to, insert }, selection: { anchor: r!.from + insert.length } }));
+  }
   const doc = view.state.doc.toString();
   const at = view.state.selection.main.head;
   return doc.slice(0, at) + "|" + doc.slice(at);
@@ -69,6 +74,12 @@ describe("LaTeX commands after \\", () => {
   it("fills arguments: \\frac gets two places to type", async () => {
     expect(await pick("$\\fra|$", "\\frac")).toBe("$\\frac{|}{}$");
     expect(await pick("$\\alp|$", "\\alpha")).toBe("$\\alpha|$");
+  });
+
+  it("replaces the whole command when picked in its middle, but not digits after it", async () => {
+    expect(await pick("$\\alp|ha$", "\\alpha")).toBe("$\\alpha|$");
+    expect(await pick("$\\alp|2$", "\\alpha")).toBe("$\\alpha|2$");
+    expect(await pick("$\\fra|c$", "\\frac")).toBe("$\\frac{|}{}$");
   });
 
   it("offers the note's own macros first, with their arguments", async () => {
@@ -106,6 +117,10 @@ describe("environments after \\begin{", () => {
   it("writes the \\end on its own line at the start of a line, and on the line inside maths", async () => {
     expect(await pick("\\begin{al|}", "align")).toBe("\\begin{align}\n  |\n\\end{align}");
     expect(await pick("$x = \\begin{pm|}$", "pmatrix")).toBe("$x = \\begin{pmatrix} | \\end{pmatrix}$");
+  });
+
+  it("replaces the whole name when picked in its middle", async () => {
+    expect(await pick("\\begin{al|ign}", "align")).toBe("\\begin{align}\n  |\n\\end{align}");
   });
 
   it("\\begin from the command list goes on to the environments", async () => {
@@ -154,6 +169,18 @@ describe("citations from the note's .bib files", () => {
     expect(labels(await complete("As in \\citep[Ch. 7]{ev|}", h))).toEqual(["evans2010", "ab2001"]);
     expect(labels(await complete("::: lemma {#lem:a}\n:::\n\nSee [@lem|", h))).toEqual(["evans2010", "ab2001", "lem:a"]);
     expect(await complete("As in \\cite{ev|}")).toBeNull();
+  });
+
+  it("keeps the .bib cache per notebook", async () => {
+    const reads: string[] = [];
+    const inVault = (vault: string, bib: string): LatexHooks => ({
+      ...hooks({ "Notes/refs.bib": bib }),
+      vaultKey: () => vault,
+      readText: async () => (reads.push(vault), bib),
+    });
+    expect(labels(await complete("[@|", inVault("/A", "@book{fromA, title={A}}")))).toEqual(["fromA"]);
+    expect(labels(await complete("[@|", inVault("/B", "@book{fromB, title={B}}")))).toEqual(["fromB"]);
+    expect(reads).toEqual(["/A", "/B"]);
   });
 
   it("finds the files the frontmatter or \\bibliography names, else those next to the note", () => {

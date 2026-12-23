@@ -21,6 +21,8 @@ export interface LatexHooks {
   files(): string[];
   /** A vault file's text, or null if it cannot be read. */
   readText?(path: string): Promise<string | null>;
+  /** Which notebook is open (its folder): the .bib cache is kept per notebook. */
+  vaultKey?(): string;
 }
 
 const REF_CMDS = "ref|eqref|cref|Cref|autoref|pageref|nameref|cpageref|labelcref";
@@ -246,11 +248,14 @@ const BIB_TTL = 5000;
 const bibCache = new Map<string, { at: number; entries: BibEntry[] }>();
 
 async function bibEntries(path: string, hooks: LatexHooks): Promise<BibEntry[]> {
-  const hit = bibCache.get(path);
+  // The notebook as the read starts: a slow read from the notebook just left
+  // is kept under that notebook, never under the one now open.
+  const key = `${hooks.vaultKey?.() ?? ""}\u0000${path}`;
+  const hit = bibCache.get(key);
   if (hit && Date.now() - hit.at < BIB_TTL) return hit.entries;
   const text = (await hooks.readText?.(path).catch(() => null)) ?? null;
   const entries = text === null ? [] : parseBib(text);
-  bibCache.set(path, { at: Date.now(), entries });
+  bibCache.set(key, { at: Date.now(), entries });
   return entries;
 }
 
@@ -274,26 +279,29 @@ export function latexCompletion(hooks: LatexHooks) {
   return async (ctx: CompletionContext): Promise<CompletionResult | null> => {
     const line = ctx.state.doc.lineAt(ctx.pos);
     const before = line.text.slice(0, ctx.pos - line.from);
+    const rest = line.text.slice(ctx.pos - line.from);
     if (inCode(ctx)) return null;
+    /** The end of the word the cursor is in: picking at `\alp|ha` replaces all of `\alpha`. */
+    const to = (word: RegExp) => ctx.pos + (word.exec(rest)?.[0].length ?? 0);
 
     // \begin{al
     let m = /\\begin\{([A-Za-z*]*)$/.exec(before);
     if (m) {
       const start = ctx.pos - m[1].length;
       const onOwnLine = /^\s*$/.test(before.slice(0, before.length - m[0].length));
-      return { from: start, options: environmentOptions(onOwnLine), validFor: /^[A-Za-z*]*$/ };
+      return { from: start, to: to(/^[A-Za-z*]*/), options: environmentOptions(onOwnLine), validFor: /^[A-Za-z*]*$/ };
     }
     // \ref{key or \cref{a,b
     m = new RegExp(`\\\\(?:${REF_CMDS})\\*?\\{(?:[^{}]*,)?\\s*([^{},\\s]*)$`).exec(before);
     if (m) {
       const options = labelOptions(ctx.state.doc, hooks.notePath());
-      return options.length ? { from: ctx.pos - m[1].length, options, validFor: /^[^{},\s]*$/ } : null;
+      return options.length ? { from: ctx.pos - m[1].length, to: to(/^[^{},\s]*/), options, validFor: /^[^{},\s]*$/ } : null;
     }
     // \cite{key or \citep[p. 3]{a,b
     m = new RegExp(`\\\\(?:${CITE_CMDS})\\*?(?:\\[[^\\]]*\\])*\\{(?:[^{}]*,)?\\s*([^{},\\s]*)$`).exec(before);
     if (m) {
       const options = await citeOptions(ctx, hooks);
-      return options.length ? { from: ctx.pos - m[1].length, options, validFor: /^[^{},\s]*$/ } : null;
+      return options.length ? { from: ctx.pos - m[1].length, to: to(/^[^{},\s]*/), options, validFor: /^[^{},\s]*$/ } : null;
     }
     // @key: in [...] a citation or a reference, elsewhere a reference.
     m = /(^|[\s([;~])@([\w:.\-/]*)$/.exec(before);
@@ -303,16 +311,16 @@ export function latexCompletion(hooks: LatexHooks) {
       const labels = labelOptions(ctx.state.doc, hooks.notePath());
       const options = inBrackets ? [...(await citeOptions(ctx, hooks)), ...labels] : labels;
       if (!options.length) return null;
-      return { from: ctx.pos - m[2].length, options, validFor: /^[\w:.\-/]*$/ };
+      return { from: ctx.pos - m[2].length, to: to(/^[\w:.\-/]*/), options, validFor: /^[\w:.\-/]*$/ };
     }
     // ::: lemma
     m = /^\s*:::[ \t]*([A-Za-z]*)$/.exec(before);
     if (m && (m[1] || /\s$/.test(before) || ctx.explicit)) {
-      return { from: ctx.pos - m[1].length, options: fenceOptions(), validFor: /^[A-Za-z]*$/ };
+      return { from: ctx.pos - m[1].length, to: to(/^[A-Za-z]*/), options: fenceOptions(), validFor: /^[A-Za-z]*$/ };
     }
     // \frac, \alpha, \R
     m = /(^|[^\\])(\\[A-Za-z]*)$/.exec(before);
-    if (m) return { from: ctx.pos - m[2].length, options: commandOptions(ctx.state.doc.toString()), validFor: /^\\[A-Za-z]*$/ };
+    if (m) return { from: ctx.pos - m[2].length, to: to(/^[A-Za-z]*/), options: commandOptions(ctx.state.doc.toString()), validFor: /^\\[A-Za-z]*$/ };
     return null;
   };
 }
