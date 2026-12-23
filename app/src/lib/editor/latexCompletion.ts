@@ -231,7 +231,12 @@ export function bibFiles(doc: string, notePath: string, files: string[]): string
       // A frontmatter texmark.js cannot read names no .bib file.
     }
   }
-  for (const c of body.matchAll(/\\(?:bibliography|addbibresource)\s*(?:\[[^\]]*\])?\s*\{([^}]*)\}/g)) {
+  // Code and % comments name no file: an example of \\bibliography{x} in code stays an example.
+  const active = body
+    .replace(/^ {0,3}(`{3,}|~{3,})[^\n]*\n[\s\S]*?(?:^ {0,3}\1[`~]*[ \t]*$|(?![\s\S]))/gm, "")
+    .replace(/(`+)(?!`)[\s\S]*?[^`]\1(?!`)/g, "")
+    .replace(/(^|[^\\\d])%.*$/gm, "$1");
+  for (const c of active.matchAll(/\\(?:bibliography|addbibresource)\s*(?:\[[^\]]*\])?\s*\{([^}]*)\}/g)) {
     named.push(...c[1].split(",").map((s) => s.trim()).filter(Boolean));
   }
   const have = new Set(files);

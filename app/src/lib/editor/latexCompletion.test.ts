@@ -189,5 +189,7 @@ describe("citations from the note's .bib files", () => {
     expect(bibFiles("---\nbib: ../Shared/lib.bib\n---\nHi", "Notes/Note.tmd", files)).toEqual(["Shared/lib.bib"]);
     expect(bibFiles("---\nbibliography: [a, b]\n---\nHi", "Notes/Note.tmd", files)).toEqual(["Notes/a.bib", "Notes/b.bib"]);
     expect(bibFiles("\\addbibresource{../Shared/lib.bib}", "Notes/Note.tmd", files)).toEqual(["Shared/lib.bib"]);
+    // Examples in code and commented-out lines name no file.
+    expect(bibFiles("`\\bibliography{x}`\n```\n\\bibliography{y}\n```\n% \\bibliography{z}", "Notes/Note.tmd", files)).toEqual(["Notes/a.bib", "Notes/b.bib"]);
   });
 });
