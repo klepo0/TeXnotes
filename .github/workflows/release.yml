@@ -1,27 +1,30 @@
 name: Release files
 
-# Builds the release files that need tools a Linux desktop may lack, the
-# signed universal APK and the sync server's Docker image, and attaches them
-# to the GitHub release of the tag, then writes SHA256SUMS over every file the
-# release has. A draft release is enough: the files go up before it is
-# published, so its website deploy (site.yml) and its readers see them all.
+# Builds the release files and attaches them to the GitHub release of the tag,
+# then writes SHA256SUMS over every file the release has:
+#   - the Windows installer, TeXnotes_<version>_x64-setup.exe (not signed);
+#   - the sync server's Docker image;
+#   - the signed universal APK, only when the repository variable
+#     ANDROID_RELEASE is "true" (see below).
 #
 # It runs when a v* tag is pushed, and by hand (Actions, then Release files,
-# then Run workflow) for a tag given. Make the release, a draft is enough, and
-# attach the desktop files before the builds end, about 30 minutes after the
-# tag push: each upload waits up to 30 minutes for the release to exist, and
-# SHA256SUMS covers what the release has when the last build ends. Run the
-# workflow again by hand after adding files later.
+# then Run workflow) for a tag given. Run by hand for a tag that does not exist
+# yet, it builds the branch it is run on and the release makes the tag there.
+# The workflow makes the release as a draft if there is none, attaches the
+# files, and publishes it at the end when "publish" is ticked (on a tag push
+# it publishes a draft it made itself). Desktop files built elsewhere can be
+# added to the draft before the builds end; run the workflow again by hand
+# after adding files later, so that SHA256SUMS covers them.
 #
-# Signing uses these repository secrets (Settings, then Secrets and
-# variables, then Actions):
+# The APK job needs the repository variable ANDROID_RELEASE set to "true" and
+# these repository secrets (Settings, then Secrets and variables, then Actions):
 #   ANDROID_KEYSTORE_BASE64    the keystore file, base64-encoded
 #   ANDROID_KEYSTORE_PASSWORD  the keystore's password
 #   ANDROID_KEY_ALIAS          the alias of the key in it
 #   ANDROID_KEY_PASSWORD       the key's password (often the keystore's)
-# The job refuses an APK whose certificate is not the one that signed every
-# earlier release (docs/manual/android.md gives its fingerprint): phones only
-# install an update signed with the same key.
+# The job refuses an APK whose certificate is not CERT_SHA256 below: phones only
+# install an update signed with the same key. CERT_SHA256 is still Cairn's
+# certificate; set it to TeXnotes' own before the first Android release.
 
 on:
   push:
@@ -29,8 +32,12 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Tag to build, such as v1.5.0
+        description: Tag to build, such as v0.1.0
         required: true
+      publish:
+        description: Publish the release once its files are attached
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -42,14 +49,111 @@ env:
   CERT_SHA256: 1d10fedcb9a25563daa059ad793064153da87f92c40c49a898f200af09b9828c
 
 jobs:
+  # Picks the commit to build (the tag's, or the branch's when the tag does not
+  # exist yet), checks that it is at the tag's version and makes a draft
+  # release for the tag if there is none.
+  prepare:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    outputs:
+      sha: ${{ steps.pick.outputs.sha }}
+      made: ${{ steps.release.outputs.made }}
+    steps:
+      - name: Pick the commit
+        id: pick
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          case "$TAG" in v[0-9]*) ;; *) echo "The tag must look like v0.1.0, not $TAG"; exit 1;; esac
+          if sha=$(gh api "repos/$GH_REPO/commits/refs/tags/$TAG" --jq .sha 2>/dev/null); then
+            echo "Building tag $TAG at $sha"
+          else
+            sha="$GITHUB_SHA"
+            echo "Tag $TAG does not exist yet: building $GITHUB_REF_NAME at $sha"
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ steps.pick.outputs.sha }}
+
+      - name: Check that the tag names the version in the code
+        run: |
+          v="${TAG#v}"
+          grep -qx "version = \"$v\"" Cargo.toml || { echo "Cargo.toml is not at version $v"; exit 1; }
+          grep -q "\"version\": \"$v\"" app/src-tauri/tauri.conf.json || { echo "tauri.conf.json is not at version $v"; exit 1; }
+
+      - name: Make a draft release if there is none
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SHA: ${{ steps.pick.outputs.sha }}
+        run: |
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            echo "made=false" >> "$GITHUB_OUTPUT"
+          else
+            gh release create "$TAG" --draft --target "$SHA" --title "TeXnotes ${TAG#v}" --notes "Windows installer: download TeXnotes_${TAG#v}_x64-setup.exe below. It is not signed, so Windows SmartScreen warns about it: choose More info, then Run anyway. See docs/manual/windows.md and docs/RELEASE_NOTES.md."
+            echo "made=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  # The NSIS installer, as CI's windows-installer job builds it. Not signed.
+  windows:
+    needs: prepare
+    runs-on: windows-2025
+    permissions:
+      contents: write
+    steps:
+      # One command or commands chained with && per step, as in CI.
+      - name: Configure git
+        run: git config --global core.autocrlf false && git config --global core.longpaths true
+
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.sha }}
+
+      - name: Install Rust
+        run: >-
+          rustup toolchain install stable-x86_64-pc-windows-msvc --profile minimal --no-self-update
+          && rustup default stable-x86_64-pc-windows-msvc
+
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+
+      - name: Install frontend dependencies
+        working-directory: app
+        run: npm ci
+
+      - name: Build the NSIS installer
+        working-directory: app
+        run: npx tauri build --bundles nsis --ci
+
+      - name: Attach the installer to the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          ls target/release/bundle/nsis
+          gh release upload "$TAG" target/release/bundle/nsis/*-setup.exe --clobber
+
   apk:
+    needs: prepare
+    if: vars.ANDROID_RELEASE == 'true'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ env.TAG }}
+          ref: ${{ needs.prepare.outputs.sha }}
 
       - name: Check that the tag names the version in the code
         run: |
@@ -106,7 +210,7 @@ jobs:
           ks="$RUNNER_TEMP/release.keystore"
           echo "$KEYSTORE_BASE64" | base64 --decode > "$ks"
           "$tools/zipalign" -f -P 16 4 "$unsigned" "$RUNNER_TEMP/aligned.apk"
-          out="cairn-$VERSION-universal.apk"
+          out="texnotes-$VERSION-universal.apk"
           "$tools/apksigner" sign --ks "$ks" --ks-key-alias "$KEY_ALIAS" \
             --ks-pass env:KS_PASS --key-pass env:KEY_PASS --out "$out" "$RUNNER_TEMP/aligned.apk"
           rm -f "$ks"
@@ -118,17 +222,17 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          for i in $(seq 1 60); do gh release view "$TAG" > /dev/null 2>&1 && break; sleep 30; done
           gh release upload "$TAG" "$APK" --clobber
 
   server-image:
+    needs: prepare
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v7
         with:
-          ref: ${{ env.TAG }}
+          ref: ${{ needs.prepare.outputs.sha }}
 
       - name: Check that the tag names the version in the code
         run: |
@@ -146,11 +250,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          for i in $(seq 1 60); do gh release view "$TAG" > /dev/null 2>&1 && break; sleep 30; done
           gh release upload "$TAG" "cairn-server-$VERSION-docker-image.tar.gz" --clobber
 
+  # Runs when every build that ran succeeded (the APK job may be skipped), and
+  # publishes the release as the top of this file says.
   checksums:
-    needs: [apk, server-image]
+    needs: [prepare, windows, apk, server-image]
+    if: ${{ !cancelled() && needs.windows.result == 'success' && needs.server-image.result == 'success' && (needs.apk.result == 'success' || needs.apk.result == 'skipped') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -166,3 +272,10 @@ jobs:
           sha256sum -- * > SHA256SUMS
           cat SHA256SUMS
           gh release upload "$TAG" SHA256SUMS --clobber
+
+      - name: Publish the release
+        if: ${{ (github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && needs.prepare.outputs.made == 'true') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release edit "$TAG" --draft=false --latest

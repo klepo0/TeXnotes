@@ -21,6 +21,10 @@ TeXnotes is based on [Cairn](https://github.com/lucas-pospor/cairn) by Lucas Pos
 
 The manual is in [docs/manual](docs/manual/README.md). [Writing in TeXmark](docs/manual/texmark.md) covers what this app adds; the other pages come from Cairn and describe notebooks, links, search, sync and plugins. The [known limits](docs/manual/known-limits.md) page lists what the app does not do yet.
 
+## Install
+
+On Windows 10 or 11, download `TeXnotes_<version>_x64-setup.exe` from the [releases page](https://github.com/klepo0/TeXnotes/releases) and run it. The installer is not signed yet, so Windows SmartScreen warns about it: choose More info, then Run anyway. [Windows](docs/manual/windows.md) has the details. Linux and Android builds are not released yet; build them yourself as below.
+
 ## Building
 
 To build the app yourself, see [Building from source](docs/manual/building.md).

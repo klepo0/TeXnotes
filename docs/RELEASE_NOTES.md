@@ -1,5 +1,16 @@
 # Release notes
 
+## TeXnotes 0.1.0 (2026-12-23)
+
+The first release of TeXnotes, Cairn 1.5.0 with TeXmark, as a Windows installer (`TeXnotes_0.1.0_x64-setup.exe`, not signed). [Writing in TeXmark](manual/texmark.md) describes what it adds to Cairn:
+
+- Maths drawn with KaTeX in the reading view and in Live Preview, with a note's own `\newcommand`s.
+- Theorems, sections and labelled equations numbered as in the PDF, and references to them.
+- Citations and footnotes.
+- Export to LaTeX and Build PDF with LaTeX (needs `latexmk`).
+
+The notes below are Cairn's, up to the version TeXnotes started from.
+
 ## 1.5.0 (2026-10-25)
 
 ### Properties
