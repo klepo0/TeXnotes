@@ -1,7 +1,7 @@
 # Tries the NSIS installer built in target/release/bundle/nsis as an update,
 # clicked through as a person would, on a Windows machine where TeXnotes may be
 # installed and changed: CI's windows-installer job runs it. It installs the
-# build with /S, then makes that install look older (DisplayVersion 1.0.0 in
+# build with /S, then makes that install look older (DisplayVersion 0.0.1 in
 # its uninstall entry, which is all the installer reads of the version) and
 # runs the installer three times:
 #
@@ -210,7 +210,7 @@ $link.Description = 'Changed by the update test'
 $link.Save()
 
 Write-Host '1. Interactively over an older version'
-Set-Version '1.0.0'
+Set-Version '0.0.1'
 $r = Invoke-Interactive @('Already Installed', 'Choose Install Location')
 Write-Host "  pages: $($r.pages -join ' > ')"
 if ($r.stop) {
@@ -234,7 +234,7 @@ if ($r.pages -notcontains 'Already Installed') { Fail '2: no "Already Installed"
 Test-Data '2'
 
 Write-Host '3. /P over an older version'
-Set-Version '1.0.0'
+Set-Version '0.0.1'
 $code = Invoke-Unattended '/P'
 if ($code -ne 0) { Fail "3: $code" }
 if ((Get-Version) -ne $version) { Fail "3: the entry says $(Get-Version)" }
