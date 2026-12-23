@@ -1,5 +1,9 @@
 # Release notes
 
+## Unreleased
+
+- LaTeX autocomplete: commands and the note's own macros after `\`, environments after `\begin{` with their `\end`, theorem kinds after `:::`, the note's labels after `@` and in `\ref{…}`, and the keys of the note's `.bib` files after `[@` and in `\cite{…}`. See [Autocomplete](manual/texmark.md#autocomplete).
+
 ## TeXnotes 0.1.0 (2026-12-23)
 
 The first release of TeXnotes, Cairn 1.5.0 with TeXmark, as a Windows installer (`TeXnotes_0.1.0_x64-setup.exe`, not signed). [Writing in TeXmark](manual/texmark.md) describes what it adds to Cairn:
