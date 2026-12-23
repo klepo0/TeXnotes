@@ -3,9 +3,9 @@
 // the note's labels after `@` and in \ref{...}, and the keys of the note's
 // .bib files in [@...] and \cite{...}.
 
-import type { Text } from "@codemirror/state";
+import type { EditorState, Text } from "@codemirror/state";
 import type { EditorView } from "@codemirror/view";
-import { syntaxTree } from "@codemirror/language";
+import { ensureSyntaxTree, syntaxTree } from "@codemirror/language";
 import { snippet, startCompletion, type Completion, type CompletionContext, type CompletionResult } from "@codemirror/autocomplete";
 import katex from "katex";
 import { LATEX_COMMANDS, LATEX_ENVIRONMENTS } from "./latexCommands";
@@ -219,10 +219,13 @@ export function parseBib(text: string): BibEntry[] {
  * \addbibresource name, next to the note; with none named, every .bib file
  * in the note's folder, as Build PDF finds them.
  */
-export function bibFiles(doc: string, notePath: string, files: string[]): string[] {
+export function bibFiles(doc: string, notePath: string, files: string[], code: [number, number][] = []): string[] {
   const dir = parent(notePath);
   const named: string[] = [];
-  const { frontmatter, body } = stripFrontmatter(doc);
+  // Code, as the editor parsed it (fenced, indented, in quotes and lists, inline), blanked in place.
+  let text = doc;
+  for (const [from, to] of code) text = text.slice(0, from) + text.slice(from, to).replace(/[^\n]/g, " ") + text.slice(to);
+  const { frontmatter, body } = stripFrontmatter(text);
   if (frontmatter) {
     try {
       const meta = texmark.parseFrontMatter(`---\n${frontmatter}\n---\n`) as Record<string, unknown>;
@@ -265,13 +268,29 @@ async function bibEntries(path: string, vault: string, hooks: LatexHooks): Promi
   return entries;
 }
 
+/** Where the note has code (blocks of any kind and inline), as the editor's Markdown parser sees it. */
+export function codeRanges(state: EditorState): [number, number][] {
+  const out: [number, number][] = [];
+  const tree = ensureSyntaxTree(state, state.doc.length, 100) ?? syntaxTree(state);
+  tree.iterate({
+    enter: (n) => {
+      if (/^(FencedCode|CodeBlock|InlineCode)$/.test(n.name)) {
+        out.push([n.from, n.to]);
+        return false;
+      }
+    },
+  });
+  return out;
+}
+
 async function citeOptions(ctx: CompletionContext, hooks: LatexHooks): Promise<Completion[]> {
   // One notebook for the whole lookup: its files, its reads, its keys.
   const vault = hooks.vaultKey?.() ?? "";
   const doc = ctx.state.doc.toString();
+  const code = codeRanges(ctx.state);
   const seen = new Set<string>();
   const out: Completion[] = [];
-  for (const path of bibFiles(doc, hooks.notePath(), hooks.files())) {
+  for (const path of bibFiles(doc, hooks.notePath(), hooks.files(), code)) {
     if ((hooks.vaultKey?.() ?? "") !== vault) return [];
     const entries = await bibEntries(path, vault, hooks);
     if (!entries) return [];

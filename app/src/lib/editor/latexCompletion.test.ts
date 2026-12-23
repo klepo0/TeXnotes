@@ -5,7 +5,7 @@ import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { yamlFrontmatter } from "@codemirror/lang-yaml";
 import type { EditorView } from "@codemirror/view";
 import katex from "katex";
-import { bibFiles, latexCompletion, parseBib, type LatexHooks } from "./latexCompletion";
+import { bibFiles, codeRanges, latexCompletion, parseBib, type LatexHooks } from "./latexCompletion";
 import { LATEX_COMMANDS } from "./latexCommands";
 import { texmarkSyntax } from "./texmarkLive";
 
@@ -169,6 +169,19 @@ describe("citations from the note's .bib files", () => {
     expect(labels(await complete("As in \\citep[Ch. 7]{ev|}", h))).toEqual(["evans2010", "ab2001"]);
     expect(labels(await complete("::: lemma {#lem:a}\n:::\n\nSee [@lem|", h))).toEqual(["evans2010", "ab2001", "lem:a"]);
     expect(await complete("As in \\cite{ev|}")).toBeNull();
+  });
+
+  it("ignores \\bibliography in indented code and in code inside a quote", async () => {
+    const h = hooks({ "Notes/refs.bib": BIB });
+    for (const note of [
+      "Example:\n\n    \\bibliography{example}\n\nSee [@|",
+      "> ~~~tex\n> \\bibliography{example}\n> ~~~\n\nSee [@|",
+      "- item\n\n  ```\n  \\addbibresource{example.bib}\n  ```\n\nSee [@|",
+    ]) {
+      expect(labels(await complete(note, h)), note).toEqual(["evans2010", "ab2001"]);
+      const { state } = stateOf(note);
+      expect(bibFiles(state.doc.toString(), "Notes/Note.tmd", ["Notes/refs.bib"], codeRanges(state))).toEqual(["Notes/refs.bib"]);
+    }
   });
 
   it("keeps the .bib cache per notebook", async () => {
