@@ -42,6 +42,7 @@ import {
 import { search, searchKeymap, highlightSelectionMatches } from "@codemirror/search";
 import fuzzysort from "fuzzysort";
 import { texmarkSyntax } from "./texmarkLive";
+import { latexCompletion } from "./latexCompletion";
 import { openWikilinkQuery, trimLink, wikilinkAt, type LinkIndex } from "../links";
 import { displayName, parent } from "../paths";
 import { isMobile } from "../platform";
@@ -68,6 +69,8 @@ export interface EditorHooks {
   noteTitle(): string;
   /** Store pasted or dropped files; returns Markdown linking to them. */
   saveFiles(files: File[]): Promise<string>;
+  /** A vault file's text (a .bib file for the citation autocomplete), or null. */
+  readText?(path: string): Promise<string | null>;
 }
 
 /** Marks transactions that load content from disk (not user edits). */
@@ -431,7 +434,7 @@ export function noteExtensions(hooks: EditorHooks): Extension[] {
     yamlFrontmatter({ content: markdown({ base: markdownLanguage, codeLanguages: languages, addKeymap: true, extensions: [texmarkSyntax] }) }),
     livePreviewCompartment.of([]),
     syntaxHighlighting(highlight),
-    autocompletion({ override: [wikilinkCompletion(hooks)], icons: false, activateOnTyping: true }),
+    autocompletion({ override: [wikilinkCompletion(hooks), latexCompletion(hooks)], icons: false, activateOnTyping: true }),
     keymap.of([...closeBracketsKeymap, ...defaultKeymap, ...searchKeymap, ...historyKeymap, ...redoKeymap, ...completionKeymap, indentWithTab]),
     wikilinkDecorations(hooks),
     codeBlockLines(),

@@ -50,6 +50,22 @@ In `.tmd` notes, `#`, `##` and `###` headings are numbered 1, 1.1, 1.1.1. `# Tit
 
 `@word` without a colon is a reference only when `word` is a label of the note, so `@bob` and e-mail addresses stay text. A reference to a label the note does not have shows `??` in red.
 
+## Autocomplete
+
+The editor suggests LaTeX as you type, in `.tmd` and `.md` notes alike (not inside code). Pick a suggestion with Enter or a click; Esc closes the list, and Ctrl+Space opens it again.
+
+| You type | It suggests |
+| --- | --- |
+| `\` and letters | LaTeX commands (`\alpha`, `\frac`, `\mathbb`, …), with the note's own macros first; the box beside the list shows how KaTeX draws the command |
+| `\begin{` | environments: `align`, `equation`, `pmatrix`, `cases`, the theorem kinds, `proof`, … |
+| `::: ` at the start of a line | the theorem kinds and `proof` |
+| `@`, or a key in `\ref{`, `\eqref{`, `\cref{` | the note's labels, with what the reference shows ("Theorem 1.2") |
+| `[@`, or a key in `\cite{`, `\citep{`, … | the keys of the note's `.bib` files, with first author, year and title; inside `[...]` the note's labels too |
+
+A command with arguments is written with its braces, and Tab moves to the next brace and then past the last one: `\frac` gives `\frac{}{}`. An environment comes with its `\end`: at the start of a line `\begin{align}` and `\end{align}` go on lines of their own with the cursor between them, and inside a formula (`$x = \begin{pmatrix} … \end{pmatrix}$`) they stay on the line. A theorem kind after `:::` adds the closing `:::`.
+
+The `.bib` files are those the frontmatter names (`bib: refs.bib`, or a list under `bibliography:`) or that `\bibliography{…}` or `\addbibresource{…}` name, found next to the note; when the note names none, every `.bib` file in the note's folder. An edit to a `.bib` file shows in the list after a few seconds.
+
 ## Other LaTeX in prose
 
 `\emph`, `\textit`, `\textbf`, `\texttt`, `\textsc`, `\underline`, `\url`, `\href`, `\\` (a line break), `~`, `--`, `---` and ` ``quotes'' ` are shown as they print. In `.tmd` notes, `%` starts a comment that runs to the end of the line (except right after a digit, as in `50%`); in `.md` notes it is ordinary text, as in Cairn. Lines such as `\usepackage{…}` and `\begin{center}` are hidden in the reading view. Environments the app cannot draw, such as `tikzpicture` and `tabular`, are shown as their source in a box marked "shown in the PDF".
