@@ -106,6 +106,8 @@ const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigat
 
 class App {
   vault = $state.raw<VaultInfo | null>(null);
+  /** Counts notebook opens and closes: what the editor's .bib cache and lookups are kept per. */
+  private vaultOpens = 0;
   entries = $state.raw<FileStat[]>([]);
   tree = $derived(buildTree(this.entries));
   linkIndex = $derived(new LinkIndex(this.entries));
@@ -284,7 +286,7 @@ class App {
       noteTitle: () => (this.active?.kind === "note" ? this.active.title : ""),
       saveFiles: (files) => this.saveAttachments(files),
       readText: (path) => backend.readNote(path, true).then((r) => r.content, () => null),
-      vaultKey: () => this.vault?.root ?? "",
+      vaultKey: () => `${this.vaultOpens}:${this.vault?.root ?? ""}`,
     };
   }
 
@@ -365,10 +367,13 @@ class App {
     this.opening = path;
     try {
       if (!(await this.flushOrConfirm([...this.tabs], true))) return;
+      // Before the backend switches and again once it has: a lookup across either is dropped.
+      this.vaultOpens++;
       const info = create === true ? await backend.createVault(path) : await backend.openVault(path);
       this.tabs = [];
       this.activeId = null;
       this.vault = info;
+      this.vaultOpens++;
       this.sync = null;
       this.syncSetup = null;
       this.entries = info.entries;
@@ -418,6 +423,7 @@ class App {
     this.plugins.stopAll();
     settings.reset();
     this.vault = null;
+    this.vaultOpens++;
     this.tabs = [];
     this.activeId = null;
     this.entries = [];

@@ -183,6 +183,27 @@ describe("citations from the note's .bib files", () => {
     expect(reads).toEqual(["/A", "/B"]);
   });
 
+  it("drops a lookup when another notebook opens while it reads", async () => {
+    let vault = "1:/A";
+    let release!: () => void;
+    const slow = new Promise<void>((r) => (release = r));
+    const h: LatexHooks = {
+      notePath: () => "Notes/Note.tmd",
+      files: () => ["Notes/Note.tmd", "Notes/a.bib", "Notes/b.bib"],
+      vaultKey: () => vault,
+      readText: async (p) => {
+        if (p === "Notes/a.bib") await slow;
+        return p === "Notes/a.bib" ? `@book{a_${vault}, title={x}}` : `@book{b_${vault}, title={y}}`;
+      },
+    };
+    const pending = complete("[@|", h);
+    vault = "3:/B";
+    release();
+    expect(await pending).toBeNull();
+    // B's own lookup reads B's files and caches nothing of A's.
+    expect(labels(await complete("[@|", h))).toEqual(["a_3:/B", "b_3:/B"]);
+  });
+
   it("finds the files the frontmatter or \\bibliography names, else those next to the note", () => {
     const files = ["Notes/Note.tmd", "Notes/a.bib", "Notes/b.bib", "Shared/lib.bib", "Other/c.bib"];
     expect(bibFiles("Hi", "Notes/Note.tmd", files)).toEqual(["Notes/a.bib", "Notes/b.bib"]);

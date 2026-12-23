@@ -21,7 +21,7 @@ export interface LatexHooks {
   files(): string[];
   /** A vault file's text, or null if it cannot be read. */
   readText?(path: string): Promise<string | null>;
-  /** Which notebook is open (its folder): the .bib cache is kept per notebook. */
+  /** Which opening of a notebook this is: the .bib cache and each lookup are kept to one. */
   vaultKey?(): string;
 }
 
@@ -252,24 +252,30 @@ export function bibFiles(doc: string, notePath: string, files: string[]): string
 const BIB_TTL = 5000;
 const bibCache = new Map<string, { at: number; entries: BibEntry[] }>();
 
-async function bibEntries(path: string, hooks: LatexHooks): Promise<BibEntry[]> {
-  // The notebook as the read starts: a slow read from the notebook just left
-  // is kept under that notebook, never under the one now open.
-  const key = `${hooks.vaultKey?.() ?? ""}\u0000${path}`;
+/** A .bib file's entries in notebook opening `vault`, or null if another notebook opened meanwhile. */
+async function bibEntries(path: string, vault: string, hooks: LatexHooks): Promise<BibEntry[] | null> {
+  const key = `${vault}\u0000${path}`;
   const hit = bibCache.get(key);
   if (hit && Date.now() - hit.at < BIB_TTL) return hit.entries;
   const text = (await hooks.readText?.(path).catch(() => null)) ?? null;
+  // The read may have gone to the notebook opened since: neither kept nor used.
+  if ((hooks.vaultKey?.() ?? "") !== vault) return null;
   const entries = text === null ? [] : parseBib(text);
   bibCache.set(key, { at: Date.now(), entries });
   return entries;
 }
 
 async function citeOptions(ctx: CompletionContext, hooks: LatexHooks): Promise<Completion[]> {
+  // One notebook for the whole lookup: its files, its reads, its keys.
+  const vault = hooks.vaultKey?.() ?? "";
   const doc = ctx.state.doc.toString();
   const seen = new Set<string>();
   const out: Completion[] = [];
   for (const path of bibFiles(doc, hooks.notePath(), hooks.files())) {
-    for (const e of await bibEntries(path, hooks)) {
+    if ((hooks.vaultKey?.() ?? "") !== vault) return [];
+    const entries = await bibEntries(path, vault, hooks);
+    if (!entries) return [];
+    for (const e of entries) {
       if (seen.has(e.key)) continue;
       seen.add(e.key);
       out.push({ label: e.key, detail: e.detail || undefined, info: e.title || undefined, type: "constant" });
