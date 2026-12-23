@@ -58,8 +58,9 @@ jobs:
       contents: write
     outputs:
       sha: ${{ steps.pick.outputs.sha }}
-      made: ${{ steps.release.outputs.made }}
     steps:
+      # The tag's commit if the tag exists; else the target of a draft release
+      # already made for it; else the commit this run was started on.
       - name: Pick the commit
         id: pick
         env:
@@ -69,6 +70,9 @@ jobs:
           case "$TAG" in v[0-9]*) ;; *) echo "The tag must look like v0.1.0, not $TAG"; exit 1;; esac
           if sha=$(gh api "repos/$GH_REPO/commits/refs/tags/$TAG" --jq .sha 2>/dev/null); then
             echo "Building tag $TAG at $sha"
+          elif target=$(gh release view "$TAG" --json targetCommitish --jq .targetCommitish 2>/dev/null); then
+            sha=$(gh api "repos/$GH_REPO/commits/$target" --jq .sha)
+            echo "Building the target of the draft release $TAG ($target) at $sha"
           else
             sha="$GITHUB_SHA"
             echo "Tag $TAG does not exist yet: building $GITHUB_REF_NAME at $sha"
@@ -85,18 +89,24 @@ jobs:
           grep -qx "version = \"$v\"" Cargo.toml || { echo "Cargo.toml is not at version $v"; exit 1; }
           grep -q "\"version\": \"$v\"" app/src-tauri/tauri.conf.json || { echo "tauri.conf.json is not at version $v"; exit 1; }
 
-      - name: Make a draft release if there is none
-        id: release
+      # A draft this workflow makes carries the marker below in its notes, so
+      # that a re-run of a tag push still publishes it. A draft that targets a
+      # branch is pinned to the commit picked above, so that publishing makes
+      # the tag at the commit that was built.
+      - name: Make a draft release, or pin the draft to the commit
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           SHA: ${{ steps.pick.outputs.sha }}
         run: |
-          if gh release view "$TAG" > /dev/null 2>&1; then
-            echo "made=false" >> "$GITHUB_OUTPUT"
-          else
-            gh release create "$TAG" --draft --target "$SHA" --title "TeXnotes ${TAG#v}" --notes "Windows installer: download TeXnotes_${TAG#v}_x64-setup.exe below. It is not signed, so Windows SmartScreen warns about it: choose More info, then Run anyway. See docs/manual/windows.md and docs/RELEASE_NOTES.md."
-            echo "made=true" >> "$GITHUB_OUTPUT"
+          if ! gh release view "$TAG" > /dev/null 2>&1; then
+            gh release create "$TAG" --draft --target "$SHA" --title "TeXnotes ${TAG#v}" --notes "Windows installer: download TeXnotes_${TAG#v}_x64-setup.exe below. It is not signed, so Windows SmartScreen warns about it: choose More info, then Run anyway. See docs/manual/windows.md and docs/RELEASE_NOTES.md.
+
+          <!-- made by the Release files workflow -->"
+          elif [ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = true ] \
+            && ! gh api "repos/$GH_REPO/commits/refs/tags/$TAG" > /dev/null 2>&1 \
+            && [ "$(gh release view "$TAG" --json targetCommitish --jq .targetCommitish)" != "$SHA" ]; then
+            gh release edit "$TAG" --target "$SHA"
           fi
 
   # The NSIS installer, as CI's windows-installer job builds it. Not signed.
@@ -273,9 +283,23 @@ jobs:
           cat SHA256SUMS
           gh release upload "$TAG" SHA256SUMS --clobber
 
+      # Publishes only a draft whose tag, or target if the tag does not exist
+      # yet, is still the commit that was built. On a tag push, only a draft
+      # this workflow made (the marker in its notes) is published.
       - name: Publish the release
-        if: ${{ (github.event_name == 'workflow_dispatch' && inputs.publish) || (github.event_name == 'push' && needs.prepare.outputs.made == 'true') }}
+        if: ${{ github.event_name == 'push' || inputs.publish }}
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-        run: gh release edit "$TAG" --draft=false --latest
+          SHA: ${{ needs.prepare.outputs.sha }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          [ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = true ] || { echo "Already published"; exit 0; }
+          if [ "$EVENT" = push ] && ! gh release view "$TAG" --json body --jq .body | grep -q "made by the Release files workflow"; then
+            echo "The draft was made by hand: publish it yourself."; exit 0
+          fi
+          if at=$(gh api "repos/$GH_REPO/commits/refs/tags/$TAG" --jq .sha 2>/dev/null); then :; else
+            at=$(gh api "repos/$GH_REPO/commits/$(gh release view "$TAG" --json targetCommitish --jq .targetCommitish)" --jq .sha)
+          fi
+          [ "$at" = "$SHA" ] || { echo "The release now points at $at, not the $SHA that was built"; exit 1; }
+          gh release edit "$TAG" --draft=false --latest
