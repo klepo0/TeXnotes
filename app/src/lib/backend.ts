@@ -139,9 +139,9 @@ export const backend = {
   syncSetup: (args: SyncSetupArgs) => invoke<SyncStatus>("sync_setup", { args }),
   githubAvailable: () => invoke<{ available: boolean; installUrl: string }>("github_available"),
   /** Start Sign in with GitHub: the code to enter at `verificationUri`. */
-  githubSignInStart: () => invoke<{ userCode: string; verificationUri: string; expiresIn: number }>("github_sign_in_start"),
-  /** Resolves once the code was entered on GitHub. */
-  githubSignInWait: () => invoke<GithubSignedIn>("github_sign_in_wait"),
+  githubSignInStart: () => invoke<{ attempt: number; userCode: string; verificationUri: string; expiresIn: number }>("github_sign_in_start"),
+  /** Resolves once the code of sign-in `attempt` was entered on GitHub. */
+  githubSignInWait: (attempt: number) => invoke<GithubSignedIn>("github_sign_in_wait", { attempt }),
   githubSignInCancel: () => invoke<void>("github_sign_in_cancel"),
   githubRepositories: () => invoke<GithubSignedIn>("github_repositories"),
   syncNow: () => invoke<SyncStatus>("sync_now"),

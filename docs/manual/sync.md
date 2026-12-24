@@ -14,14 +14,14 @@ TeXnotes 0.1.0 synced through a TeXnotes server of your own, with notes encrypte
 
 ## Set up sync
 
-There are two ways to connect: **Sign in with GitHub**, the easier one, or an access token, which works with any Git host.
+There are two ways to connect: **Sign in with GitHub**, or an access token, which works with any Git host. Sign in with GitHub needs a build of TeXnotes made with its GitHub App; if Settings, then Sync, shows the access token form and no Sign in with GitHub button, use an access token.
 
 ### Sign in with GitHub
 
 1. Create a private repository on GitHub, for example `notes`, if you do not have one yet. Settings, then Sync, has a link that opens GitHub's page for a new private repository. The repository can be empty, or it can already have files: they are merged with the notebook at the first sync.
 2. In Settings, then Sync, press **Sign in with GitHub**. TeXnotes shows a code such as `WDJB-MJHT`. Press **Copy code and open GitHub**, sign in to GitHub if it asks, paste the code and press Authorize. TeXnotes goes on by itself.
-3. Pick the notebook's repository. The list shows the repositories you let TeXnotes use. The first time, it is empty: press **Choose repositories on GitHub**, choose **Only select repositories**, pick the notebook's repository and press Install (or Save), then **Refresh list**.
-4. Check **This device's name** (the author of the device's commits, and part of the name of its conflict copies) and press **Connect and sync**.
+3. Pick the notebook's repository: TeXnotes picks none for you. The list shows the repositories you let TeXnotes use. The first time, it is empty: press **Choose repositories on GitHub**, choose **Only select repositories**, pick the notebook's repository and press Install (or Save), then **Refresh list**.
+4. Check **This device's name** (the author of the device's commits, and part of the name of its conflict copies) and press **Connect and sync**. For a public repository, TeXnotes asks first, naming the repository, since anyone could read the notes there.
 
 TeXnotes can only read and write the files of the repositories you chose. It never sees your password, and it gets no access to your other repositories, your account settings or your issues. The sign-in is kept in TeXnotes' app data on this device. It renews itself as sync runs; after about six months without a sync, sync shows "the GitHub sign-in has run out": turn sync off and sign in again. To take TeXnotes' access away, open GitHub's Settings, then Applications, then Installed GitHub Apps.
 
@@ -29,7 +29,7 @@ Do steps 2 to 4 on each device.
 
 ### With an access token
 
-Press **Or connect with an access token** under the Sign in with GitHub button.
+Where there is a Sign in with GitHub button, press **Or connect with an access token** under it.
 
 1. A repository, as above.
 2. Create a fine-grained personal access token on GitHub. The link in the form opens GitHub's page with the name, an expiry of a year and read and write access to **Contents** filled in. Under **Repository access**, choose **Only select repositories** and pick the notebook's repository; leave every other permission on No access. Copy the token GitHub shows (it starts with `github_pat_`). A classic token with the `repo` scope works too, but it can reach every repository of your account. For a public repository, sync can fetch without a token, but it cannot push.

@@ -872,15 +872,15 @@ pub fn github_available() -> GithubApp {
 
 /// Start signing in with GitHub: the code the user enters on GitHub.
 #[tauri::command]
-pub async fn github_sign_in_start() -> Result<texnotes_git::github::DeviceCode, String> {
+pub async fn github_sign_in_start() -> Result<crate::github::Started, String> {
     tauri::async_runtime::spawn_blocking(crate::github::start).await.map_err(|e| e.to_string())?
 }
 
 /// Wait for the user to enter the code; then the repositories they let
 /// TeXnotes reach.
 #[tauri::command]
-pub async fn github_sign_in_wait() -> Result<crate::github::SignedIn, String> {
-    tauri::async_runtime::spawn_blocking(crate::github::wait).await.map_err(|e| e.to_string())?
+pub async fn github_sign_in_wait(attempt: u64) -> Result<crate::github::SignedIn, String> {
+    tauri::async_runtime::spawn_blocking(move || crate::github::wait(attempt)).await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]

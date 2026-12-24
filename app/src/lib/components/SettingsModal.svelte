@@ -12,6 +12,7 @@
   import Icon from "./Icon.svelte";
   import type { PluginInfo } from "../plugins";
   import { errorMessage, type GithubRepository } from "../types";
+  import { keepPick, publicWarning } from "../githubPick";
   import { CORE_PLUGINS } from "../corePlugins";
   import { option, pluginOn as corePluginOn, setOption, setPluginOn, type CorePlugin } from "../corePlugins/core";
   import { THEMES, choiceSettings, listedTheme, themeFor, themeInUse } from "../themes";
@@ -313,18 +314,23 @@
     refreshing: boolean;
   }>({ available: false, phase: "idle", code: "", verifyUrl: "", user: "", repos: [], installUrl: "", picked: "", error: null, refreshing: false });
   let showToken = $state(false);
+  // Counts sign-ins here: the answer of one that was given up is dropped.
+  let ghAttempt = 0;
 
   async function signInWithGithub() {
+    const mine = ++ghAttempt;
     gh.error = null;
     gh.phase = "starting";
     try {
       const c = await backend.githubSignInStart();
+      if (mine !== ghAttempt) return;
       Object.assign(gh, { phase: "code", code: c.userCode, verifyUrl: c.verificationUri });
-      const done = await backend.githubSignInWait();
-      Object.assign(gh, { phase: "in", user: done.user, repos: done.repositories, installUrl: done.installUrl, picked: done.repositories[0]?.url ?? "" });
+      const done = await backend.githubSignInWait(c.attempt);
+      if (mine !== ghAttempt) return;
+      // Nothing is picked: notes go there unencrypted.
+      Object.assign(gh, { phase: "in", user: done.user, repos: done.repositories, installUrl: done.installUrl, picked: "" });
     } catch (e) {
-      const cancelled = (gh.phase as string) === "idle";
-      if (!cancelled) Object.assign(gh, { phase: "idle", error: errorMessage(e) });
+      if (mine === ghAttempt) Object.assign(gh, { phase: "idle", error: errorMessage(e) });
     }
   }
 
@@ -334,6 +340,7 @@
   }
 
   function cancelGithub() {
+    ghAttempt++;
     gh.phase = "idle";
     void backend.githubSignInCancel().catch(() => {});
   }
@@ -344,7 +351,7 @@
     try {
       const r = await backend.githubRepositories();
       gh.repos = r.repositories;
-      if (!gh.repos.some((x) => x.url === gh.picked)) gh.picked = gh.repos[0]?.url ?? "";
+      gh.picked = keepPick(gh.repos, gh.picked);
     } catch (e) {
       gh.error = errorMessage(e);
     } finally {
@@ -353,6 +360,8 @@
   }
 
   async function connectGithub() {
+    const warning = publicWarning(gh.repos.find((r) => r.url === gh.picked));
+    if (warning && !(await app.confirm(warning))) return;
     await app.setupSync({ url: gh.picked, token: "", branch: "", device: form.device, github: true });
     if (app.sync?.configured) gh.phase = "idle";
   }
@@ -661,6 +670,7 @@
                 {#if gh.repos.length}
                   <label
                     >Repository<select class="text-input" bind:value={gh.picked} data-testid="github-repo">
+                      <option value="" disabled>Choose the notebook's repository</option>
                       {#each gh.repos as r (r.url)}<option value={r.url}>{r.fullName}{r.private ? "" : " (public)"}</option>{/each}
                     </select></label
                   >
