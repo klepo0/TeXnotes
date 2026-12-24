@@ -296,3 +296,127 @@ fn concurrent_pushes_are_merged() {
         assert_eq!(d.files(), ["a.md", "b.md", "c.md"]);
     }
 }
+
+/// A commit made with plain Git on the remote: `files` replaces the tree.
+fn remote_commit(url: &str, files: &[(&str, &str)], msg: &str) {
+    let repo = git2::Repository::open_bare(url).unwrap();
+    let parent = repo.refname_to_id("refs/heads/main").ok().map(|o| repo.find_commit(o).unwrap());
+    let mut index = git2::Index::new().unwrap();
+    for (p, text) in files {
+        let oid = repo.blob(text.as_bytes()).unwrap();
+        let path = p.as_bytes().to_vec();
+        index
+            .add(&git2::IndexEntry {
+                ctime: git2::IndexTime::new(0, 0),
+                mtime: git2::IndexTime::new(0, 0),
+                dev: 0,
+                ino: 0,
+                mode: 0o100644,
+                uid: 0,
+                gid: 0,
+                file_size: 0,
+                id: oid,
+                flags: path.len() as u16,
+                flags_extended: 0,
+                path,
+            })
+            .unwrap();
+    }
+    let tree = repo.find_tree(index.write_tree_to(&repo).unwrap()).unwrap();
+    let sig = git2::Signature::now("elsewhere", "e@example.org").unwrap();
+    let parents: Vec<&git2::Commit> = parent.iter().collect();
+    repo.commit(Some("refs/heads/main"), &sig, &sig, msg, &tree, &parents).unwrap();
+}
+
+#[test]
+fn files_this_device_cannot_write_do_not_count_as_a_vanished_notebook() {
+    let tmp = TempDir::new().unwrap();
+    let url = bare(&tmp);
+    // A name longer than any file system takes.
+    let long = format!("{}.md", "x".repeat(300));
+    remote_commit(&url, &[(&long, "too long\n")], "long name");
+    let mut a = device(&tmp, "phone", &url);
+    let r = a.sync();
+    assert!(r.skipped.iter().any(|s| s.path == long), "{r:?}");
+    assert!(a.files().is_empty());
+    // A usable note comes later, and the long one stays in the repository.
+    remote_commit(&url, &[(&long, "too long\n"), ("ok.md", "fine\n")], "ok");
+    a.sync();
+    assert_eq!(a.files(), ["ok.md"]);
+    a.write("mine.md", "mine\n");
+    a.sync();
+    assert!(remote_files(&url).contains(&long));
+    assert!(remote_files(&url).contains(&"mine.md".to_string()));
+}
+
+#[test]
+fn a_file_and_a_folder_of_the_same_name_keep_both() {
+    for folder_first in [true, false] {
+        let tmp = TempDir::new().unwrap();
+        let url = bare(&tmp);
+        let mut a = device(&tmp, "laptop", &url);
+        a.write("base.md", "x\n");
+        a.sync();
+        let mut b = device(&tmp, "phone", &url);
+        b.sync();
+        a.write("Topic", "a file\n");
+        b.write("Topic/note.md", "in a folder\n");
+        let (first, second) = if folder_first { (&mut b, &mut a) } else { (&mut a, &mut b) };
+        first.sync();
+        let r = second.sync();
+        assert_eq!(r.conflicts.len(), 1, "{r:?}");
+        assert!(r.conflicts[0].starts_with("Topic (conflict "), "{r:?}");
+        a.sync();
+        b.sync();
+        for d in [&a, &b] {
+            let files = d.files();
+            assert_eq!(files.len(), 3, "{files:?}");
+            assert_eq!(d.read("Topic/note.md").unwrap(), "in a folder\n");
+            assert_eq!(d.read(&r.conflicts[0]).unwrap(), "a file\n");
+        }
+    }
+}
+
+#[test]
+fn a_file_can_take_the_place_of_a_folder() {
+    let tmp = TempDir::new().unwrap();
+    let url = bare(&tmp);
+    remote_commit(&url, &[("Topic/note.md", "old\n"), ("other.md", "o\n")], "folder");
+    let mut a = device(&tmp, "laptop", &url);
+    a.sync();
+    assert_eq!(a.files(), ["Topic/note.md", "other.md"]);
+    remote_commit(&url, &[("Topic", "now a file\n"), ("other.md", "o\n")], "file");
+    let r = a.sync();
+    assert!(r.conflicts.is_empty(), "{r:?}");
+    assert_eq!(a.files(), ["Topic", "other.md"]);
+    assert_eq!(a.read("Topic").unwrap(), "now a file\n");
+    // and the next sync sends nothing back
+    let r = a.sync();
+    assert_eq!((r.pulled, r.pushed), (0, 0));
+    assert_eq!(remote_files(&url), ["Topic", "other.md"]);
+
+    // And back: a folder in place of the file.
+    remote_commit(&url, &[("Topic/again.md", "a\n"), ("other.md", "o\n")], "folder again");
+    a.sync();
+    assert_eq!(a.files(), ["Topic/again.md", "other.md"]);
+    assert_eq!(remote_files(&url), ["Topic/again.md", "other.md"]);
+}
+
+#[test]
+fn an_edit_in_a_folder_that_became_a_file_keeps_both() {
+    let tmp = TempDir::new().unwrap();
+    let url = bare(&tmp);
+    remote_commit(&url, &[("Topic/note.md", "old\n"), ("other.md", "o\n")], "folder");
+    let mut a = device(&tmp, "laptop", &url);
+    a.sync();
+    remote_commit(&url, &[("Topic", "now a file\n"), ("other.md", "o\n")], "file");
+    a.write("Topic/note.md", "edited here\n");
+    let r = a.sync();
+    assert_eq!(r.conflicts.len(), 1, "{r:?}");
+    a.sync();
+    let files = remote_files(&url);
+    assert!(files.contains(&"Topic/note.md".to_string()), "{files:?}");
+    assert_eq!(a.read("Topic/note.md").unwrap(), "edited here\n");
+    assert_eq!(a.read(&r.conflicts[0]).unwrap(), "now a file\n");
+    assert!(files.contains(&r.conflicts[0]), "{files:?}");
+}

@@ -347,7 +347,9 @@ impl GitEngine {
     /// this device does not sync or cannot see (hidden files, files in
     /// folders it cannot read, files it cannot write here).
     fn scan(&mut self, base: &Tree, report: &mut SyncReport) -> Result<Tree, SyncError> {
-        let has_files = base.iter().any(|(p, (_, m))| applicable(p, *m));
+        // Files this device had on disk at the last sync: not those it could
+        // not write here (held), which are never on disk.
+        let has_files = base.iter().any(|(p, (_, m))| applicable(p, *m) && !self.state.held.contains_key(p));
         match self.vault.rescan() {
             Err(CoreError::NotFound(_)) if has_files => return Err(SyncError::VaultEmpty),
             r => self.changes.extend(r?),
@@ -396,6 +398,20 @@ impl GitEngine {
             seen.insert(e.path.clone(), Seen { size: e.size, mtime: e.mtime, hash, oid: oid.to_string() });
         }
         let found = !tree.is_empty();
+        let disk = tree.clone();
+        // A kept file where this device has a folder of that name, or inside
+        // one of its files: a tree cannot hold both, and the notebook wins.
+        let collides = |p: &str| {
+            has_children(&disk, p) || {
+                let mut d = vpath::parent(p);
+                let mut hit = false;
+                while !d.is_empty() && !hit {
+                    hit = disk.contains_key(d);
+                    d = vpath::parent(d);
+                }
+                hit
+            }
+        };
         // A file that is on disk again is synced from there.
         self.state.held.retain(|p, _| !tree.contains_key(p));
         for (p, v) in base {
@@ -404,6 +420,11 @@ impl GitEngine {
             }
             let hidden = !applicable(p, v.1);
             if hidden || keep.contains(p) || self.state.held.contains_key(p) || unreadable.iter().any(|d| within(p, d)) {
+                if collides(p) {
+                    log::warn!("sync: {p} in the repository clashes with a file or folder of the notebook; the notebook's is kept");
+                    self.state.held.remove(p.as_str());
+                    continue;
+                }
                 tree.insert(p.clone(), *v);
             }
         }
@@ -587,6 +608,14 @@ impl GitEngine {
                 out.insert(p.clone(), v);
             }
         }
+        // A file on one side where the other made a folder of that name: a
+        // tree cannot hold both, so the folder keeps the name and the file
+        // becomes a conflict copy next to it.
+        let blocking: Vec<String> = out.keys().filter(|k| has_children(&out, k)).cloned().collect();
+        for p in blocking {
+            let v = out.remove(&p).unwrap();
+            copies.push((p, v));
+        }
         for (p, v) in copies {
             let c = self.copy_path(&p, &out)?;
             out.insert(c.clone(), v);
@@ -634,10 +663,13 @@ impl GitEngine {
 
     /// Bring the notebook from `old` (what it had at the scan) to `new`.
     /// Nothing saved since the scan is replaced or deleted: an incoming
-    /// version of such a file is saved as a conflict copy instead.
+    /// version of such a file is saved as a conflict copy instead. Deletes
+    /// go first, with the folders they empty, so that a file can take the
+    /// place of a folder (and a folder that of a file).
     fn apply(&mut self, old: &Tree, new: &Tree, report: &mut SyncReport) -> Result<(), SyncError> {
         let paths: BTreeSet<&String> = old.keys().chain(new.keys()).collect();
-        let mut emptied = BTreeSet::new();
+        let mut deletes = Vec::new();
+        let mut writes = Vec::new();
         for p in paths {
             let before = old.get(p).filter(|(_, m)| applicable(p, *m)).filter(|_| !self.state.held.contains_key(p.as_str()));
             let after = new.get(p).filter(|(_, m)| applicable(p, *m));
@@ -647,71 +679,101 @@ impl GitEngine {
                 }
                 continue;
             }
-            self.check_cancel()?;
             match (before, after) {
-                (Some(b), None) => {
-                    self.state.held.remove(p.as_str());
-                    let hash = hash_hex(&hash_bytes(&self.blob(b.0)?));
-                    match self.vault.delete_file(p, &hash) {
-                        Ok(c) => {
-                            self.changes.extend(c);
-                            self.state.files.remove(p.as_str());
-                            emptied.insert(vpath::parent(p).to_string());
-                            report.pulled += 1;
-                        }
-                        // Edited (or gone) since the scan: the edit stays, and
-                        // the next sync sends it.
-                        Err(CoreError::Conflict(_) | CoreError::NotFound(_)) => {}
-                        Err(e) => return Err(e.into()),
-                    }
-                }
-                (b, Some(a)) => {
-                    let data = self.blob(a.0)?;
-                    let expect = match b {
-                        Some(b) => Some(hash_hex(&hash_bytes(&self.blob(b.0)?))),
-                        None => None,
-                    };
-                    let written = match &expect {
-                        Some(h) => match self.vault.write_file(p, &data, Some(h)) {
-                            // Deleted since the scan: the incoming version comes back.
-                            Err(CoreError::NotFound(_)) => self.vault.write_new_file(p, &data),
-                            r => r,
-                        },
-                        None => self.vault.write_new_file(p, &data),
-                    };
-                    match written {
-                        Ok(w) => {
-                            self.changes.extend(w.changes);
-                            self.state.held.remove(p.as_str());
-                            self.state.files.insert(p.clone(), Seen { size: w.entry.size, mtime: w.entry.mtime, hash: w.hash, oid: a.0.to_string() });
-                            report.pulled += 1;
-                        }
-                        Err(CoreError::Conflict(_) | CoreError::AlreadyExists(_)) => {
-                            // Saved or created here since the scan.
-                            if self.vault.read_file(p).ok().as_deref() == Some(&data[..]) {
-                                continue;
-                            }
-                            let c = self.copy_path(p, new)?;
-                            let w = self.vault.write_new_file(&c, &data)?;
-                            self.changes.extend(w.changes);
-                            report.conflicts.push(c);
-                            report.pulled += 1;
-                        }
-                        Err(e) => {
-                            let why = format!("Cannot be saved on this device: {e}");
-                            log::warn!("sync: {p}: {why}");
-                            self.state.held.insert(p.clone(), why);
-                        }
-                    }
-                }
+                (Some(b), None) => deletes.push((p.clone(), b.0)),
+                (b, Some(a)) => writes.push((p.clone(), b.map(|b| b.0), a.0)),
                 (None, None) => {}
             }
         }
-        for d in emptied {
-            if !d.is_empty() {
-                self.changes.extend(self.vault.prune_empty_folders(&d)?);
+        let mut emptied = BTreeSet::new();
+        for (p, b) in deletes {
+            self.check_cancel()?;
+            self.state.held.remove(p.as_str());
+            let hash = hash_hex(&hash_bytes(&self.blob(b)?));
+            match self.vault.delete_file(&p, &hash) {
+                Ok(c) => {
+                    self.changes.extend(c);
+                    self.state.files.remove(p.as_str());
+                    emptied.insert(vpath::parent(&p).to_string());
+                    report.pulled += 1;
+                }
+                // Edited (or gone) since the scan: the edit stays, and the
+                // next sync sends it.
+                Err(CoreError::Conflict(_) | CoreError::NotFound(_)) => {}
+                Err(e) => return Err(e.into()),
             }
         }
+        // Deepest first, so that a parent emptied by its child's pruning goes too.
+        let mut emptied: Vec<String> = emptied.into_iter().filter(|d| !d.is_empty()).collect();
+        emptied.sort_by_key(|d| std::cmp::Reverse(d.matches('/').count()));
+        for d in emptied {
+            self.changes.extend(self.vault.prune_empty_folders(&d)?);
+        }
+        for (p, b, a) in writes {
+            self.check_cancel()?;
+            let data = self.blob(a)?;
+            let expect = match b {
+                Some(b) => Some(hash_hex(&hash_bytes(&self.blob(b)?))),
+                None => None,
+            };
+            let written = match &expect {
+                Some(h) => match self.vault.write_file(&p, &data, Some(h)) {
+                    // Deleted since the scan: the incoming version comes back.
+                    Err(CoreError::NotFound(_)) => self.vault.write_new_file(&p, &data),
+                    r => r,
+                },
+                None => self.vault.write_new_file(&p, &data),
+            };
+            match written {
+                Ok(w) => {
+                    self.changes.extend(w.changes);
+                    self.state.held.remove(p.as_str());
+                    self.state.files.insert(p.clone(), Seen { size: w.entry.size, mtime: w.entry.mtime, hash: w.hash, oid: a.to_string() });
+                    report.pulled += 1;
+                }
+                // Saved or created here since the scan, or a folder that
+                // still holds an edited note is in the way.
+                Err(CoreError::Conflict(_) | CoreError::AlreadyExists(_)) => {
+                    if self.vault.read_file(&p).ok().as_deref() == Some(&data[..]) {
+                        continue;
+                    }
+                    self.rescue(&p, &data, new, report)?;
+                }
+                // A file of this device is where the incoming file needs a
+                // folder: the incoming file is kept beside it.
+                Err(_) if self.blocked(&p)? => self.rescue(&p, &data, new, report)?,
+                Err(e) => {
+                    let why = format!("Cannot be saved on this device: {e}");
+                    log::warn!("sync: {p}: {why}");
+                    self.state.held.insert(p.clone(), why);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether a folder of `path` is a file on disk.
+    fn blocked(&self, path: &str) -> Result<bool, SyncError> {
+        let mut d = vpath::parent(path);
+        while !d.is_empty() {
+            if self.vault.fs().stat(d)?.is_some_and(|s| s.kind == EntryKind::File) {
+                return Ok(true);
+            }
+            d = vpath::parent(d);
+        }
+        Ok(false)
+    }
+
+    /// Save an incoming file that cannot go to `path` as a conflict copy:
+    /// beside it, or, when one of its folders is a file here, at the top of
+    /// the notebook with its folders in the name.
+    fn rescue(&mut self, path: &str, data: &[u8], new: &Tree, report: &mut SyncReport) -> Result<(), SyncError> {
+        let near = if self.blocked(path)? { path.replace('/', " - ") } else { path.to_string() };
+        let c = self.copy_path(&near, new)?;
+        let w = self.vault.write_new_file(&c, data)?;
+        self.changes.extend(w.changes);
+        report.conflicts.push(c);
+        report.pulled += 1;
         Ok(())
     }
 
@@ -780,6 +842,12 @@ impl GitEngine {
             Err(e) => Err(e.into()),
         }
     }
+}
+
+/// Whether `t` has entries inside `p`, as a folder.
+fn has_children(t: &Tree, p: &str) -> bool {
+    let dir = format!("{p}/");
+    t.range(dir.clone()..).next().is_some_and(|(k, _)| k.starts_with(&dir))
 }
 
 /// How many files differ between two trees.
