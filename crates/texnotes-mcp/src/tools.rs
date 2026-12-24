@@ -131,9 +131,9 @@ pub fn list(edits: bool) -> Vec<Value> {
             tool(
                 "edit_note",
                 "Edit a note",
-                "Replaces one passage of a note: old_text must appear exactly once (add surrounding lines to make it unique). The person is asked first. Pass expected_hash from read_note to refuse if the note changed since.",
+                "Replaces one passage of a note: old_text must appear exactly once (add surrounding lines to make it unique). expected_hash (from read_note) is required, so a note changed since it was read is never edited. The person is asked first.",
                 json!({"path": s(PATH), "old_text": s("The exact text to replace."), "new_text": s("What to put in its place (may be empty)."), "expected_hash": s("The hash read_note gave.")}),
-                &["path", "old_text", "new_text"],
+                &["path", "old_text", "new_text", "expected_hash"],
                 true,
             ),
             tool(
@@ -166,9 +166,11 @@ pub fn list(edits: bool) -> Vec<Value> {
 }
 
 /// What the client is told about the notebook and TeXmark.
-pub fn instructions(opts: &Options) -> String {
-    let edits = if opts.allow_edits {
-        "You may create and edit notes; the person is asked before each change."
+pub fn instructions(opts: &Options, edits: bool) -> String {
+    let edits = if edits {
+        "You may create and edit notes; the person is asked before each change. Read a note first: edits need the hash read_note gives."
+    } else if opts.allow_edits {
+        "This server is read-only here: changes are asked of the person first, and this AI app cannot show the server's question (MCP elicitation). The person can start the server with --allow-edits-without-asking instead."
     } else {
         "This server is read-only: the person did not allow changes (they would start it with --allow-edits)."
     };
@@ -278,7 +280,7 @@ fn title_of(v: &Vault, path: &str) -> Option<String> {
 }
 
 /// Runs the tool `name`. The outer error is the connection failing.
-pub fn call(v: &Vault, opts: &Options, ask: &mut dyn Ask, name: &str, args: &Value) -> std::io::Result<Out> {
+pub fn call(v: &Vault, opts: &Options, edits: bool, ask: &mut dyn Ask, name: &str, args: &Value) -> std::io::Result<Out> {
     // Pick up what changed on disk since the last call (the app, sync, an editor).
     if let Err(e) = v.rescan() {
         return Ok(Err(format!("cannot read the notebook: {e}")));
@@ -296,6 +298,9 @@ pub fn call(v: &Vault, opts: &Options, ask: &mut dyn Ask, name: &str, args: &Val
     if !opts.allow_edits {
         return Ok(Err("This server is read-only: the person did not allow changes. They can allow them by adding --allow-edits to the server's command.".into()));
     }
+    if !edits {
+        return Ok(Err(NO_ASKING.into()));
+    }
     // Work out the change, ask, then make it.
     let plan = match plan_change(v, name, args) {
         Ok(p) => p,
@@ -303,10 +308,15 @@ pub fn call(v: &Vault, opts: &Options, ask: &mut dyn Ask, name: &str, args: &Val
     };
     match ask.ask(&plan.question)? {
         Answer::No => return Ok(Err("The person said no: nothing was changed.".into())),
-        Answer::Yes | Answer::CannotAsk => {}
+        Answer::Yes => {}
+        // Only a person's own --allow-edits-without-asking stands for a yes.
+        Answer::CannotAsk if opts.edits_without_asking => {}
+        Answer::CannotAsk => return Ok(Err(NO_ASKING.into())),
     }
     Ok(apply(v, opts, plan))
 }
+
+const NO_ASKING: &str = "Nothing was changed: this AI app cannot show the server's question (MCP elicitation), and the person allowed changes only when asked. They can start the server with --allow-edits-without-asking to let this app's own tool approval decide.";
 
 fn read(v: &Vault, opts: &Options, name: &str, args: &Value) -> Out {
     match name {
@@ -534,8 +544,9 @@ struct Plan {
 enum Change {
     Create { path: String, content: String },
     Write { path: String, content: String, hash: String },
-    Export { path: String },
-    Build { path: String },
+    /// The note's text and hash as the person was asked about them.
+    Export { path: String, content: String, hash: String },
+    Build { path: String, content: String, hash: String },
 }
 
 fn preview(s: &str) -> String {
@@ -566,9 +577,7 @@ fn plan_change(v: &Vault, name: &str, args: &Value) -> Result<Plan, String> {
         "edit_note" => {
             let path = note_path(v, req(args, "path")?)?;
             let note = v.read_note(&path).map_err(err)?;
-            if let Some(h) = arg(args, "expected_hash")
-                && h != note.hash
-            {
+            if req(args, "expected_hash")? != note.hash {
                 return Err(format!("{path} changed since it was read: read it again, then retry"));
             }
             let old = req(args, "old_text")?;
@@ -608,20 +617,31 @@ fn plan_change(v: &Vault, name: &str, args: &Value) -> Result<Plan, String> {
         }
         "export_latex" => {
             let path = note_path(v, req(args, "path")?)?;
+            let note = v.read_note(&path).map_err(err)?;
             Ok(Plan {
                 question: format!("Let the AI app export \"{path}\" to LaTeX? The .tex goes next to the note."),
-                change: Change::Export { path },
+                change: Change::Export { path, content: note.content, hash: note.hash },
             })
         }
         "build_pdf" => {
             let path = note_path(v, req(args, "path")?)?;
+            let note = v.read_note(&path).map_err(err)?;
             Ok(Plan {
                 question: format!("Let the AI app build the PDF of \"{path}\" with LaTeX on this computer? The PDF goes next to the note."),
-                change: Change::Build { path },
+                change: Change::Build { path, content: note.content, hash: note.hash },
             })
         }
         _ => Err(format!("unknown tool \"{name}\"")),
     }
+}
+
+/// Refuses when the note is no longer the revision the person was asked about.
+fn unchanged(v: &Vault, path: &str, hash: &str) -> Result<(), String> {
+    v.rescan().map_err(err)?;
+    if v.read_note(path).map_err(err)?.hash != hash {
+        return Err(format!("{path} changed while you were asked, so nothing was made: try again"));
+    }
+    Ok(())
 }
 
 fn apply(v: &Vault, opts: &Options, plan: Plan) -> Out {
@@ -635,19 +655,21 @@ fn apply(v: &Vault, opts: &Options, plan: Plan) -> Out {
             let r = v.write_note(&path, &content, Some(&hash)).map_err(err)?;
             Ok(format!("Saved {path}.\nhash: {}", r.hash))
         }
-        Change::Export { path } => {
-            let content = v.read_note(&path).map_err(err)?.content;
+        Change::Export { path, content, hash } => {
+            unchanged(v, &path, &hash)?;
             let latex = crate::latex::to_latex(&content)?;
             let (to, _) = texmark_out::export_latex(v, &ledger, &path, &latex).map_err(err)?;
             Ok(format!("Exported {path} to {to}."))
         }
-        Change::Build { path } => {
-            let content = v.read_note(&path).map_err(err)?.content;
+        Change::Build { path, content, hash } => {
+            unchanged(v, &path, &hash)?;
             let latex = crate::latex::to_latex(&content)?;
             let built = texmark_out::build_pdf(v, &opts.cache_dir, &path, &latex).map_err(err)?;
             let Some(pdf) = built.pdf else {
                 return Err(format!("LaTeX could not build {path}. The end of its log:\n{}", built.log));
             };
+            // LaTeX takes a while: the PDF must still be of the note as it is.
+            unchanged(v, &path, &hash)?;
             let (to, _) = texmark_out::write_output(v, &ledger, &path, "pdf", &pdf).map_err(err)?;
             Ok(format!("Built {to}."))
         }

@@ -11,10 +11,10 @@
 //! changes as it sees any change on disk.
 //!
 //! Changes are off unless the server is started with `--allow-edits`, and
-//! even then each change is put to the person first: through the AI app's
-//! own question form (MCP elicitation) when it has one, and otherwise
-//! through the app's approval of each tool call, which the tools' hints ask
-//! for.
+//! even then each change is put to the person first through the AI app's
+//! question form (MCP elicitation); an app without one gets no changes.
+//! `--allow-edits-without-asking` lets such an app change files with only its
+//! own tool approval, which the tools' hints ask for, before each change.
 
 pub mod latex;
 pub mod scan;
@@ -37,8 +37,14 @@ const APP_ID: &str = "app.texmark.notes";
 pub struct Options {
     /// The notebook folder.
     pub root: PathBuf,
-    /// Offer the tools that change files.
+    /// Offer the tools that change files, each change asked of the person
+    /// through the client (MCP elicitation). Without a client that can ask,
+    /// changes stay off unless `edits_without_asking`.
     pub allow_edits: bool,
+    /// Changes through a client that cannot ask the person: its own tool
+    /// approval, if any, is all that stands before them
+    /// (`--allow-edits-without-asking`).
+    pub edits_without_asking: bool,
     /// The app's local data folder (where it records what Export and Build
     /// PDF made) and cache folder (where Build PDF runs LaTeX).
     pub data_dir: PathBuf,
@@ -47,10 +53,10 @@ pub struct Options {
 
 impl Options {
     /// Options for the notebook `root`, with the app's own folders.
-    pub fn new(root: PathBuf, allow_edits: bool) -> Options {
+    pub fn new(root: PathBuf, allow_edits: bool, edits_without_asking: bool) -> Options {
         let data_dir = dirs::data_local_dir().unwrap_or_else(std::env::temp_dir).join(APP_ID);
         let cache_dir = dirs::cache_dir().unwrap_or_else(std::env::temp_dir).join(APP_ID);
-        Options { root, allow_edits, data_dir, cache_dir }
+        Options { root, allow_edits: allow_edits || edits_without_asking, edits_without_asking, data_dir, cache_dir }
     }
 }
 
@@ -63,6 +69,12 @@ pub struct Server {
 }
 
 impl Server {
+    /// Changes are offered on this connection: allowed, and either the client
+    /// can ask the person or the person allowed changes without asking.
+    pub(crate) fn edits(&self) -> bool {
+        self.opts.allow_edits && (self.elicit || self.opts.edits_without_asking)
+    }
+
     pub fn open(opts: Options) -> Result<Server, String> {
         let root = std::fs::canonicalize(&opts.root)
             .map_err(|e| format!("cannot open the notebook folder {}: {e}", opts.root.display()))?;
@@ -176,12 +188,13 @@ pub fn serve<R: BufRead, W: Write>(srv: &mut Server, input: R, output: &mut W) -
         let reply = match method.as_str() {
             "initialize" => Ok(srv.initialize(&params)),
             "ping" => Ok(json!({})),
-            "tools/list" => Ok(json!({"tools": tools::list(srv.opts.allow_edits)})),
+            "tools/list" => Ok(json!({"tools": tools::list(srv.edits())})),
             "tools/call" => {
                 let name = params.get("name").and_then(Value::as_str).unwrap_or("").to_string();
                 let args = params.get("arguments").cloned().unwrap_or(json!({}));
+                let edits = srv.edits();
                 let mut asker = Asker { conn: &mut conn, elicit: srv.elicit, next_id: &mut srv.next_id };
-                let r = tools::call(&srv.vault, &srv.opts, &mut asker, &name, &args)?;
+                let r = tools::call(&srv.vault, &srv.opts, edits, &mut asker, &name, &args)?;
                 Ok(match r {
                     Ok(text) => json!({"content": [{"type": "text", "text": text}]}),
                     Err(text) => json!({"content": [{"type": "text", "text": text}], "isError": true}),
@@ -209,15 +222,21 @@ impl Server {
             "protocolVersion": version,
             "capabilities": {"tools": {"listChanged": false}},
             "serverInfo": {"name": "texnotes", "title": "TeXnotes", "version": env!("CARGO_PKG_VERSION")},
-            "instructions": tools::instructions(&self.opts),
+            "instructions": tools::instructions(&self.opts, self.edits()),
         })
     }
 }
 
 const USAGE: &str = "TeXnotes MCP server: lets an AI app on this computer read (and, with --allow-edits, change) one notebook.
 
-Usage: TeXnotes mcp [--allow-edits] <notebook folder>
-       texnotes-mcp [--allow-edits] <notebook folder>
+Usage: TeXnotes mcp [--allow-edits | --allow-edits-without-asking] <notebook folder>
+       texnotes-mcp [same]
+
+--allow-edits                 offer tools that change notes; each change is
+                              asked of you through the AI app (MCP elicitation).
+                              An AI app that cannot ask gets no such tools.
+--allow-edits-without-asking  offer them to any AI app; only its own tool
+                              approval, if it has one, stands before a change.
 
 The AI app starts this command itself and talks to it on stdin and stdout.
 See docs/manual/ai-apps.md for how to add it to Claude Desktop, Claude Code,
@@ -227,10 +246,12 @@ Cursor or VS Code.";
 /// or the `mcp` of `TeXnotes mcp`). Returns the exit code.
 pub fn cli(args: &[String]) -> i32 {
     let mut allow_edits = false;
+    let mut unasked = false;
     let mut root: Option<PathBuf> = None;
     for a in args {
         match a.as_str() {
             "--allow-edits" => allow_edits = true,
+            "--allow-edits-without-asking" => unasked = true,
             "-h" | "--help" => {
                 eprintln!("{USAGE}");
                 return 0;
@@ -256,7 +277,7 @@ pub fn cli(args: &[String]) -> i32 {
         eprintln!("{USAGE}");
         return 2;
     };
-    let mut srv = match Server::open(Options::new(root, allow_edits)) {
+    let mut srv = match Server::open(Options::new(root, allow_edits, unasked)) {
         Ok(s) => s,
         Err(e) => {
             eprintln!("texnotes-mcp: {e}");

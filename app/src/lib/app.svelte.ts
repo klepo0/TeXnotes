@@ -1379,7 +1379,7 @@ class App {
     try {
       await navigator.clipboard.writeText(await backend.mcpSetup());
       this.toast(
-        "Copied. Paste it into your AI app's MCP settings, such as claude_desktop_config.json. It can only read; add \"--allow-edits\" after \"mcp\" to let it change notes.",
+        "Copied. Paste it into your AI app's MCP settings, such as claude_desktop_config.json. It can only read; add \"--allow-edits\" after \"mcp\" to let it change notes, asking you first. See the manual's AI apps page.",
         "info",
         9000,
       );

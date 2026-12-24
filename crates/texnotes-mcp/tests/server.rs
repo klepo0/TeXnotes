@@ -20,7 +20,41 @@ fn notebook() -> tempfile::TempDir {
 }
 
 fn server(root: &Path, data: &Path, edits: bool) -> Server {
-    Server::open(Options { root: root.into(), allow_edits: edits, data_dir: data.join("data"), cache_dir: data.join("cache") }).unwrap()
+    server_with(root, data, edits, false)
+}
+
+fn server_with(root: &Path, data: &Path, edits: bool, unasked: bool) -> Server {
+    Server::open(Options {
+        root: root.into(),
+        allow_edits: edits || unasked,
+        edits_without_asking: unasked,
+        data_dir: data.join("data"),
+        cache_dir: data.join("cache"),
+    })
+    .unwrap()
+}
+
+fn hash_of(path: &Path) -> String {
+    cairn_core::index::hash_hex(&cairn_core::index::hash_bytes(&std::fs::read(path).unwrap()))
+}
+
+/// Input that hands the server one line per read and runs an action just
+/// before a line is read, so a test can change files while the server waits.
+type Action = Option<Box<dyn FnOnce()>>;
+
+struct Script(std::collections::VecDeque<(String, Action)>);
+
+impl std::io::Read for Script {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let Some((line, action)) = self.0.pop_front() else { return Ok(0) };
+        if let Some(a) = action {
+            a();
+        }
+        let b = line.as_bytes();
+        assert!(b.len() <= buf.len());
+        buf[..b.len()].copy_from_slice(b);
+        Ok(b.len())
+    }
 }
 
 /// Sends `msgs` (one per line) and returns the server's messages.
@@ -124,13 +158,14 @@ fn edits_ask_the_person_first() {
     let nb = notebook();
     let data = tempfile::tempdir().unwrap();
     let mut srv = server(nb.path(), data.path(), true);
+    let waves = hash_of(&nb.path().join("Physics/Waves.tmd"));
     // The answers to the server's questions come after the calls; the server
     // waits for each and keeps the other messages for later.
     let out = run(
         &mut srv,
         &[
             init(true),
-            call(1, "edit_note", json!({"path": "Waves", "old_text": "The speed is $c$.", "new_text": "The speed is $c > 0$."})),
+            call(1, "edit_note", json!({"path": "Waves", "old_text": "The speed is $c$.", "new_text": "The speed is $c > 0$.", "expected_hash": waves})),
             json!({"jsonrpc": "2.0", "method": "notifications/progress", "params": {}}),
             json!({"jsonrpc": "2.0", "id": "texnotes-ask-1", "result": {"action": "decline"}}),
             call(2, "create_note", json!({"path": "New/Idea.tmd", "content": "# Idea\n"})),
@@ -160,7 +195,9 @@ fn edits_ask_the_person_first() {
 fn edits_without_a_question_form_and_stale_hashes() {
     let nb = notebook();
     let data = tempfile::tempdir().unwrap();
-    let mut srv = server(nb.path(), data.path(), true);
+    let mut srv = server_with(nb.path(), data.path(), true, true);
+    let waves = hash_of(&nb.path().join("Physics/Waves.tmd"));
+    let heat = hash_of(&nb.path().join("Heat flow.tmd"));
     // A hand-written Waves.tex next to a note is never replaced by Export.
     std::fs::write(nb.path().join("Physics/Waves.tex"), "% mine\n").unwrap();
     let out = run(
@@ -168,9 +205,10 @@ fn edits_without_a_question_form_and_stale_hashes() {
         &[
             init(false),
             call(1, "edit_note", json!({"path": "Physics/Waves.tmd", "old_text": "$c$", "new_text": "$c_0$", "expected_hash": "0000"})),
-            call(2, "edit_note", json!({"path": "Physics/Waves.tmd", "old_text": "$c$", "new_text": "$c_0$"})),
+            call(2, "edit_note", json!({"path": "Physics/Waves.tmd", "old_text": "$c$", "new_text": "$c_0$", "expected_hash": waves})),
             call(3, "replace_note", json!({"path": "Physics/Waves.tmd", "content": "x", "expected_hash": "0000"})),
-            call(4, "edit_note", json!({"path": "Heat flow", "old_text": "smooth", "new_text": "regular"})),
+            call(4, "edit_note", json!({"path": "Heat flow", "old_text": "smooth", "new_text": "regular", "expected_hash": heat})),
+            call(7, "edit_note", json!({"path": "Heat flow", "old_text": "Setting", "new_text": "Set-up"})),
             call(5, "create_note", json!({"path": "Heat flow.tmd", "content": "x"})),
             call(6, "export_latex", json!({"path": "Waves"})),
         ],
@@ -184,6 +222,56 @@ fn edits_without_a_question_form_and_stale_hashes() {
     assert!(text(by_id(&out, 5)).contains("already exists"));
     assert_eq!(text(by_id(&out, 6)), "Exported Physics/Waves.tmd to Physics/Waves.tmd.tex.");
     assert_eq!(std::fs::read_to_string(nb.path().join("Physics/Waves.tex")).unwrap(), "% mine\n");
+    // An edit always needs the hash of the text it was read from.
+    assert!(is_error(by_id(&out, 7)) && text(by_id(&out, 7)).contains("expected_hash"));
+}
+
+#[test]
+fn a_client_that_cannot_ask_gets_no_changes() {
+    let nb = notebook();
+    let data = tempfile::tempdir().unwrap();
+    let mut srv = server(nb.path(), data.path(), true);
+    let waves = hash_of(&nb.path().join("Physics/Waves.tmd"));
+    let out = run(
+        &mut srv,
+        &[
+            init(false),
+            json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}),
+            call(2, "edit_note", json!({"path": "Waves", "old_text": "$c$", "new_text": "$d$", "expected_hash": waves})),
+            call(3, "create_note", json!({"path": "X.tmd", "content": "x"})),
+        ],
+    );
+    assert!(by_id(&out, 0)["result"]["instructions"].as_str().unwrap().contains("--allow-edits-without-asking"));
+    let names: Vec<&str> = by_id(&out, 1)["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
+    assert!(!names.contains(&"edit_note") && !names.contains(&"create_note"), "{names:?}");
+    for id in [2, 3] {
+        assert!(is_error(by_id(&out, id)) && text(by_id(&out, id)).contains("Nothing was changed"), "{}", text(by_id(&out, id)));
+    }
+    assert_eq!(std::fs::read_to_string(nb.path().join("Physics/Waves.tmd")).unwrap(), WAVES);
+    assert!(!nb.path().join("X.tmd").exists());
+}
+
+#[test]
+fn export_is_of_the_revision_the_person_said_yes_to() {
+    let nb = notebook();
+    let data = tempfile::tempdir().unwrap();
+    let mut srv = server(nb.path(), data.path(), true);
+    let note = nb.path().join("Heat flow.tmd");
+    let lines: Vec<(Value, Action)> = vec![
+        (init(true), None),
+        (call(1, "export_latex", json!({"path": "Heat flow"})), None),
+        // The note changes on disk while the question is open.
+        (
+            json!({"jsonrpc": "2.0", "id": "texnotes-ask-1", "result": {"action": "accept"}}),
+            Some(Box::new(move || std::fs::write(&note, "# Rewritten meanwhile, and longer\n").unwrap())),
+        ),
+    ];
+    let script = Script(lines.into_iter().map(|(m, a)| (m.to_string() + "\n", a)).collect());
+    let mut out = Vec::new();
+    serve(&mut srv, std::io::BufReader::new(script), &mut out).unwrap();
+    let out: Vec<Value> = String::from_utf8(out).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+    assert!(is_error(by_id(&out, 1)) && text(by_id(&out, 1)).contains("changed while you were asked"), "{}", text(by_id(&out, 1)));
+    assert!(!nb.path().join("Heat flow.tex").exists());
 }
 
 #[test]

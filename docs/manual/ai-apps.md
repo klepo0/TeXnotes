@@ -38,9 +38,11 @@ The entry as copied can only read. To let the AI app change notes too, add `"--a
 "args": ["mcp", "--allow-edits", "C:\\Users\\you\\Documents\\Maths"]
 ```
 
-Even then, you are asked before each change. AI apps that can show a question from the server (MCP elicitation, which VS Code and others support) show the server's own question, with what will change, and nothing changes unless you say yes. Other AI apps ask you to allow each use of a tool that changes files: the server marks those tools as changing files so that the app asks. If you have told the AI app to always allow a tool, it is no longer asked; start the server without `--allow-edits` to rule changes out.
+Even then, you are asked before each change: the AI app shows the server's own question, with what will change, and nothing changes unless you say yes. This needs an AI app that can show a server's question (MCP elicitation), as VS Code and others can. An AI app that cannot gets no tools that change files, and the server tells it why.
 
-Edits never overwrite a note that changed since the AI app read it: the AI app must read the note again first. New notes never replace an existing file, and Export and Build PDF replace only what they made from the same note before, as in the app. Nothing is deleted or renamed.
+For such an AI app, `"--allow-edits-without-asking"` in place of `"--allow-edits"` offers the changing tools anyway. Then the server cannot ask you, and only the AI app's own approval of each tool call, if it has one and you have not told it to always allow the tool, stands before a change. The server marks those tools as changing files so that apps which ask do.
+
+Edits never overwrite a note that changed since the AI app read it: every edit carries the hash of the text it was read from, so the AI app must read the note again first. Export and Build PDF make the file from the revision you were asked about, and make nothing if the note changes meanwhile. New notes never replace an existing file, and Export and Build PDF replace only what they made from the same note before, as in the app. Nothing is deleted or renamed.
 
 ## What the AI app can do
 
@@ -58,7 +60,7 @@ Reading (always):
 | `find_citations` | A citation key's `.bib` entry and the notes that cite it, the keys a note cites, or every cited key. |
 | `note_to_latex` | The note as a LaTeX document, as Export to LaTeX makes it, without writing a file. |
 
-Changing (only with `--allow-edits`, and asked first):
+Changing (only with `--allow-edits`, and asked first, or with `--allow-edits-without-asking`):
 
 | Tool | What it does |
 | --- | --- |

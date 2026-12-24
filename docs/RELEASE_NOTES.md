@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- AI apps (MCP): `cairn mcp <notebook folder>` is an MCP server that lets Claude Desktop, Claude Code, Cursor, VS Code and other AI apps on your computer search and read a notebook, follow its links and find its theorems, labels and citations; with `--allow-edits` they can also create and edit notes, export to LaTeX and build PDFs, asking you first. The command **Copy setup for AI apps (MCP)** copies the entry for the AI app's settings. See [AI apps (MCP)](manual/ai-apps.md).
+- AI apps (MCP): `cairn mcp <notebook folder>` is an MCP server that lets Claude Desktop, Claude Code, Cursor, VS Code and other AI apps on your computer search and read a notebook, follow its links and find its theorems, labels and citations; with `--allow-edits` they can also create and edit notes, export to LaTeX and build PDFs, asking you before each change (AI apps that cannot ask need `--allow-edits-without-asking`). The command **Copy setup for AI apps (MCP)** copies the entry for the AI app's settings. See [AI apps (MCP)](manual/ai-apps.md).
 - LaTeX autocomplete: commands and the note's own macros after `\`, environments after `\begin{` with their `\end`, theorem kinds after `:::`, the note's labels after `@` and in `\ref{…}`, and the keys of the note's `.bib` files after `[@` and in `\cite{…}`. See [Autocomplete](manual/texmark.md#autocomplete).
 
 ## TeXnotes 0.1.0 (2026-12-23)
