@@ -4,7 +4,7 @@ TeXnotes syncs a notebook between your devices through a Git repository, such as
 
 Any Git host that serves repositories over HTTPS and takes an access token works too (GitLab, Gitea, Forgejo, Bitbucket). This page uses GitHub.
 
-Sync does not copy files or folders whose names start with a dot. So the `.cairn` folder does not sync, and settings, CSS snippets, plugins and the font file stay on each device. Files with such names in the repository, such as `.gitignore` or a `.github/` folder, stay in the repository as they are and do not appear in the notebook.
+Sync does not copy files or folders whose names start with a dot. So the `.cairn` folder does not sync, and settings, CSS snippets, plugins and the font file stay on each device. Files with such names in the repository, such as `.gitignore` or a `.github/` folder, stay in the repository as they are and do not appear in the notebook. If you make a file in the notebook with the name of a folder that holds only such files, that file does not sync and the sync status lists it as skipped until you rename it.
 
 ## What the repository can see
 

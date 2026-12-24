@@ -420,3 +420,28 @@ fn an_edit_in_a_folder_that_became_a_file_keeps_both() {
     assert_eq!(a.read(&r.conflicts[0]).unwrap(), "now a file\n");
     assert!(files.contains(&r.conflicts[0]), "{files:?}");
 }
+
+#[test]
+fn a_new_file_where_the_repository_keeps_a_hidden_folder_waits() {
+    let tmp = TempDir::new().unwrap();
+    let url = bare(&tmp);
+    remote_commit(&url, &[("Topic/.gitignore", "*.aux\n"), ("other.md", "o\n")], "hidden folder");
+    let mut a = device(&tmp, "laptop", &url);
+    a.sync();
+    assert_eq!(a.files(), ["other.md"]);
+    a.write("Topic", "a file\n");
+    a.write("new.md", "n\n");
+    let r = a.sync();
+    assert!(r.skipped.iter().any(|s| s.path == "Topic"), "{r:?}");
+    let files = remote_files(&url);
+    assert!(files.contains(&"Topic/.gitignore".to_string()), "{files:?}");
+    assert!(files.contains(&"new.md".to_string()), "{files:?}");
+    assert!(!files.contains(&"Topic".to_string()), "{files:?}");
+    assert_eq!(a.read("Topic").unwrap(), "a file\n");
+    // Once renamed, it syncs.
+    std::fs::rename(a.root.join("Topic"), a.root.join("Topic.md")).unwrap();
+    let r = a.sync();
+    assert!(r.skipped.is_empty(), "{r:?}");
+    let files = remote_files(&url);
+    assert!(files.contains(&"Topic.md".to_string()) && files.contains(&"Topic/.gitignore".to_string()), "{files:?}");
+}

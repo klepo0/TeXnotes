@@ -398,36 +398,32 @@ impl GitEngine {
             seen.insert(e.path.clone(), Seen { size: e.size, mtime: e.mtime, hash, oid: oid.to_string() });
         }
         let found = !tree.is_empty();
-        let disk = tree.clone();
-        // A kept file where this device has a folder of that name, or inside
-        // one of its files: a tree cannot hold both, and the notebook wins.
-        let collides = |p: &str| {
-            has_children(&disk, p) || {
-                let mut d = vpath::parent(p);
-                let mut hit = false;
-                while !d.is_empty() && !hit {
-                    hit = disk.contains_key(d);
-                    d = vpath::parent(d);
-                }
-                hit
-            }
-        };
         // A file that is on disk again is synced from there.
         self.state.held.retain(|p, _| !tree.contains_key(p));
+        let mut kept = Tree::new();
         for (p, v) in base {
             if tree.contains_key(p) {
                 continue;
             }
             let hidden = !applicable(p, v.1);
             if hidden || keep.contains(p) || self.state.held.contains_key(p) || unreadable.iter().any(|d| within(p, d)) {
-                if collides(p) {
-                    log::warn!("sync: {p} in the repository clashes with a file or folder of the notebook; the notebook's is kept");
-                    self.state.held.remove(p.as_str());
-                    continue;
-                }
-                tree.insert(p.clone(), *v);
+                kept.insert(p.clone(), *v);
             }
         }
+        // A notebook file where the repository keeps a file inside a folder of
+        // that name, or inside a kept file: a tree cannot hold both. What the
+        // repository keeps stays; the notebook's file waits until it is renamed.
+        let clash: Vec<String> = tree
+            .keys()
+            .filter(|d| has_children(&kept, d) || ancestors(d).any(|a| kept.contains_key(a)))
+            .cloned()
+            .collect();
+        for d in clash {
+            tree.remove(&d);
+            seen.remove(&d);
+            report.skip(&d, "The repository has a folder or file of this name that this device does not sync. Rename this file to sync it.".into());
+        }
+        tree.extend(kept);
         if !found && has_files {
             return Err(SyncError::VaultEmpty);
         }
@@ -842,6 +838,11 @@ impl GitEngine {
             Err(e) => Err(e.into()),
         }
     }
+}
+
+/// The folders that hold `p`, innermost first.
+fn ancestors(p: &str) -> impl Iterator<Item = &str> {
+    std::iter::successors(Some(vpath::parent(p)), |d| Some(vpath::parent(d))).take_while(|d| !d.is_empty())
 }
 
 /// Whether `t` has entries inside `p`, as a folder.
