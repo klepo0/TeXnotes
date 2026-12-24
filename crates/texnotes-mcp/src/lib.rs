@@ -1,0 +1,275 @@
+//! TeXnotes MCP server: lets an AI app on this computer (Claude Desktop,
+//! Claude Code, Cursor, VS Code, …) search and read one notebook, find its
+//! theorems, labels and citations, and, when the person allows it, create
+//! and edit notes, export them to LaTeX and build their PDFs.
+//!
+//! It speaks the Model Context Protocol over stdio: the AI app starts
+//! `TeXnotes mcp <notebook folder>` (or the `texnotes-mcp` binary) and talks
+//! to it on stdin/stdout, one JSON-RPC message per line. Nothing listens on
+//! the network. It works on the notebook's files directly, through
+//! cairn-core, so it runs with or without the app open; the app sees its
+//! changes as it sees any change on disk.
+//!
+//! Changes are off unless the server is started with `--allow-edits`, and
+//! even then each change is put to the person first: through the AI app's
+//! own question form (MCP elicitation) when it has one, and otherwise
+//! through the app's approval of each tool call, which the tools' hints ask
+//! for.
+
+pub mod latex;
+pub mod scan;
+mod tools;
+
+use std::collections::VecDeque;
+use std::io::{BufRead, Write};
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use cairn_core::{StdFs, TrashMode, Vault};
+use serde_json::{Value, json};
+
+/// The protocol versions this server speaks, newest first.
+const VERSIONS: &[&str] = &["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
+
+/// The app's identifier: its data and cache folders are named after it.
+const APP_ID: &str = "app.texmark.notes";
+
+pub struct Options {
+    /// The notebook folder.
+    pub root: PathBuf,
+    /// Offer the tools that change files.
+    pub allow_edits: bool,
+    /// The app's local data folder (where it records what Export and Build
+    /// PDF made) and cache folder (where Build PDF runs LaTeX).
+    pub data_dir: PathBuf,
+    pub cache_dir: PathBuf,
+}
+
+impl Options {
+    /// Options for the notebook `root`, with the app's own folders.
+    pub fn new(root: PathBuf, allow_edits: bool) -> Options {
+        let data_dir = dirs::data_local_dir().unwrap_or_else(std::env::temp_dir).join(APP_ID);
+        let cache_dir = dirs::cache_dir().unwrap_or_else(std::env::temp_dir).join(APP_ID);
+        Options { root, allow_edits, data_dir, cache_dir }
+    }
+}
+
+pub struct Server {
+    vault: Arc<Vault>,
+    opts: Options,
+    /// The client can ask the person a question (MCP elicitation).
+    elicit: bool,
+    next_id: u64,
+}
+
+impl Server {
+    pub fn open(opts: Options) -> Result<Server, String> {
+        let root = std::fs::canonicalize(&opts.root)
+            .map_err(|e| format!("cannot open the notebook folder {}: {e}", opts.root.display()))?;
+        if !root.is_dir() {
+            return Err(format!("{} is not a folder", root.display()));
+        }
+        let fs = StdFs::new(root.clone(), TrashMode::Vault).map_err(|e| e.to_string())?;
+        let vault = Vault::open(Arc::new(fs)).map_err(|e| e.to_string())?;
+        Ok(Server { vault: Arc::new(vault), opts: Options { root, ..opts }, elicit: false, next_id: 0 })
+    }
+}
+
+/// The connection to the client: messages read but not handled yet (while
+/// waiting for the answer to a question) and the output.
+struct Conn<'a, R: BufRead, W: Write> {
+    input: std::io::Lines<R>,
+    out: &'a mut W,
+    pending: VecDeque<Value>,
+}
+
+impl<R: BufRead, W: Write> Conn<'_, R, W> {
+    fn send(&mut self, msg: &Value) -> std::io::Result<()> {
+        let mut s = serde_json::to_string(msg)?;
+        s.push('\n');
+        self.out.write_all(s.as_bytes())?;
+        self.out.flush()
+    }
+
+    /// The next message from the client, or `None` at the end of input.
+    fn next(&mut self) -> std::io::Result<Option<Value>> {
+        if let Some(m) = self.pending.pop_front() {
+            return Ok(Some(m));
+        }
+        loop {
+            let Some(line) = self.input.next().transpose()? else { return Ok(None) };
+            if line.trim().is_empty() {
+                continue;
+            }
+            match serde_json::from_str::<Value>(&line) {
+                Ok(v) => return Ok(Some(v)),
+                Err(e) => {
+                    self.send(&json!({"jsonrpc": "2.0", "id": null, "error": {"code": -32700, "message": format!("parse error: {e}")}}))?;
+                }
+            }
+        }
+    }
+}
+
+/// What the person answered when asked to allow a change.
+pub(crate) enum Answer {
+    Yes,
+    No,
+    /// The client cannot ask: its approval of the tool call stands for it.
+    CannotAsk,
+}
+
+/// Lets tools ask the person (through the client) while they run.
+pub(crate) trait Ask {
+    fn ask(&mut self, message: &str) -> std::io::Result<Answer>;
+}
+
+struct Asker<'c, 'a, R: BufRead, W: Write> {
+    conn: &'c mut Conn<'a, R, W>,
+    elicit: bool,
+    next_id: &'c mut u64,
+}
+
+impl<R: BufRead, W: Write> Ask for Asker<'_, '_, R, W> {
+    fn ask(&mut self, message: &str) -> std::io::Result<Answer> {
+        if !self.elicit {
+            return Ok(Answer::CannotAsk);
+        }
+        *self.next_id += 1;
+        let id = format!("texnotes-ask-{}", self.next_id);
+        self.conn.send(&json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "method": "elicitation/create",
+            "params": {"message": message, "requestedSchema": {"type": "object", "properties": {}}},
+        }))?;
+        // Wait for the answer; keep whatever else comes for later.
+        let mut held = Vec::new();
+        let answer = loop {
+            let Some(m) = self.conn.next()? else { break Answer::No };
+            if m.get("id").and_then(Value::as_str) == Some(id.as_str()) && m.get("method").is_none() {
+                let action = m.pointer("/result/action").and_then(Value::as_str);
+                break if action == Some("accept") { Answer::Yes } else { Answer::No };
+            }
+            held.push(m);
+        };
+        self.conn.pending.extend(held);
+        Ok(answer)
+    }
+}
+
+/// Serves MCP on `input`/`output` until the input ends.
+pub fn serve<R: BufRead, W: Write>(srv: &mut Server, input: R, output: &mut W) -> std::io::Result<()> {
+    let mut conn = Conn { input: input.lines(), out: output, pending: VecDeque::new() };
+    while let Some(msg) = conn.next()? {
+        let id = msg.get("id").cloned();
+        let method = msg.get("method").and_then(Value::as_str).unwrap_or("").to_string();
+        let params = msg.get("params").cloned().unwrap_or(Value::Null);
+        if method.is_empty() {
+            // A response to nothing we asked, or a stray: ignore.
+            continue;
+        }
+        let Some(id) = id else {
+            // Notifications (initialized, cancelled, …) need no answer.
+            continue;
+        };
+        let reply = match method.as_str() {
+            "initialize" => Ok(srv.initialize(&params)),
+            "ping" => Ok(json!({})),
+            "tools/list" => Ok(json!({"tools": tools::list(srv.opts.allow_edits)})),
+            "tools/call" => {
+                let name = params.get("name").and_then(Value::as_str).unwrap_or("").to_string();
+                let args = params.get("arguments").cloned().unwrap_or(json!({}));
+                let mut asker = Asker { conn: &mut conn, elicit: srv.elicit, next_id: &mut srv.next_id };
+                let r = tools::call(&srv.vault, &srv.opts, &mut asker, &name, &args)?;
+                Ok(match r {
+                    Ok(text) => json!({"content": [{"type": "text", "text": text}]}),
+                    Err(text) => json!({"content": [{"type": "text", "text": text}], "isError": true}),
+                })
+            }
+            "resources/list" => Ok(json!({"resources": []})),
+            "prompts/list" => Ok(json!({"prompts": []})),
+            _ => Err((-32601, format!("method not found: {method}"))),
+        };
+        let msg = match reply {
+            Ok(result) => json!({"jsonrpc": "2.0", "id": id, "result": result}),
+            Err((code, message)) => json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}}),
+        };
+        conn.send(&msg)?;
+    }
+    Ok(())
+}
+
+impl Server {
+    fn initialize(&mut self, params: &Value) -> Value {
+        let asked = params.get("protocolVersion").and_then(Value::as_str).unwrap_or("");
+        let version = VERSIONS.iter().find(|v| **v == asked).copied().unwrap_or(VERSIONS[0]);
+        self.elicit = params.pointer("/capabilities/elicitation").is_some();
+        json!({
+            "protocolVersion": version,
+            "capabilities": {"tools": {"listChanged": false}},
+            "serverInfo": {"name": "texnotes", "title": "TeXnotes", "version": env!("CARGO_PKG_VERSION")},
+            "instructions": tools::instructions(&self.opts),
+        })
+    }
+}
+
+const USAGE: &str = "TeXnotes MCP server: lets an AI app on this computer read (and, with --allow-edits, change) one notebook.
+
+Usage: TeXnotes mcp [--allow-edits] <notebook folder>
+       texnotes-mcp [--allow-edits] <notebook folder>
+
+The AI app starts this command itself and talks to it on stdin and stdout.
+See docs/manual/ai-apps.md for how to add it to Claude Desktop, Claude Code,
+Cursor or VS Code.";
+
+/// Runs the server from command-line arguments (without the program name,
+/// or the `mcp` of `TeXnotes mcp`). Returns the exit code.
+pub fn cli(args: &[String]) -> i32 {
+    let mut allow_edits = false;
+    let mut root: Option<PathBuf> = None;
+    for a in args {
+        match a.as_str() {
+            "--allow-edits" => allow_edits = true,
+            "-h" | "--help" => {
+                eprintln!("{USAGE}");
+                return 0;
+            }
+            "--version" => {
+                eprintln!("texnotes-mcp {}", env!("CARGO_PKG_VERSION"));
+                return 0;
+            }
+            s if s.starts_with("--") => {
+                eprintln!("unknown option {s}\n\n{USAGE}");
+                return 2;
+            }
+            s => {
+                if root.is_some() {
+                    eprintln!("give one notebook folder\n\n{USAGE}");
+                    return 2;
+                }
+                root = Some(PathBuf::from(s));
+            }
+        }
+    }
+    let Some(root) = root else {
+        eprintln!("{USAGE}");
+        return 2;
+    };
+    let mut srv = match Server::open(Options::new(root, allow_edits)) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("texnotes-mcp: {e}");
+            return 1;
+        }
+    };
+    let stdin = std::io::stdin();
+    let mut stdout = std::io::stdout();
+    match serve(&mut srv, stdin.lock(), &mut stdout) {
+        Ok(()) => 0,
+        Err(e) => {
+            eprintln!("texnotes-mcp: {e}");
+            1
+        }
+    }
+}

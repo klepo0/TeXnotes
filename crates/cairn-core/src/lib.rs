@@ -16,6 +16,7 @@ pub mod path;
 #[cfg(all(windows, feature = "system-trash"))]
 mod recycle_bin;
 pub mod search;
+pub mod texmark_out;
 pub mod vault;
 
 pub use error::{CoreError, Result};

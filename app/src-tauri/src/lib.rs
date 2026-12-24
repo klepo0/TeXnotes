@@ -21,6 +21,8 @@ mod local_network;
 mod sync;
 mod texmark;
 #[cfg(desktop)]
+pub mod mcp;
+#[cfg(desktop)]
 mod watcher;
 #[cfg(any(windows, test))]
 mod webview2;
@@ -214,6 +216,8 @@ pub fn run() {
             commands::open_externally,
             texmark::export_latex,
             texmark::build_pdf,
+            #[cfg(desktop)]
+            mcp::mcp_setup,
             commands::open_externally_check,
             commands::reveal_in_file_manager,
             commands::sync_status,
