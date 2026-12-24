@@ -56,7 +56,7 @@ jobs:
       # and target/debug/examples/sync_dir, which this invocation builds.
       # --no-fail-fast reports every failing test binary, not just the first.
       - name: Test cairn-core, cairn-sync and cairn-server
-        run: cargo test -p cairn-core -p cairn-sync -p cairn-server --no-fail-fast
+        run: cargo test -p cairn-core -p cairn-sync -p cairn-server -p texnotes-mcp --no-fail-fast
 
       - name: Build the frontend
         working-directory: app
@@ -127,7 +127,7 @@ jobs:
           cache-dependency-path: app/package-lock.json
 
       - name: Test cairn-core, cairn-sync and cairn-server
-        run: cargo test -p cairn-core -p cairn-sync -p cairn-server --no-fail-fast
+        run: cargo test -p cairn-core -p cairn-sync -p cairn-server -p texnotes-mcp --no-fail-fast
 
       - name: Install frontend dependencies
         working-directory: app

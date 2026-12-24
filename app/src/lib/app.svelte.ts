@@ -1374,6 +1374,20 @@ class App {
     }
   }
 
+  /** Copy setup for AI apps (MCP): the entry an AI app needs to start the MCP server for this notebook. */
+  async copyMcpSetup() {
+    try {
+      await navigator.clipboard.writeText(await backend.mcpSetup());
+      this.toast(
+        "Copied. Paste it into your AI app's MCP settings, such as claude_desktop_config.json. It can only read; add \"--allow-edits\" after \"mcp\" to let it change notes, asking you first. See the manual's AI apps page.",
+        "info",
+        9000,
+      );
+    } catch (e) {
+      this.toast(`Could not copy the setup: ${errorMessage(e)}`, "error");
+    }
+  }
+
   private building = false;
 
   /** Build PDF with the computer's LaTeX, then open it. */
@@ -1609,6 +1623,12 @@ class App {
         run: () => void this.buildPdf(),
         defaultKeys: ["Mod+Shift+B"],
         available: () => this.active?.kind === "note" && !isMobile,
+      },
+      {
+        id: "ai:copy-mcp-setup",
+        name: "Copy setup for AI apps (MCP)",
+        run: () => void this.copyMcpSetup(),
+        available: () => this.vault !== null && !isMobile,
       },
       {
         id: "tab:close",

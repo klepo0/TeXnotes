@@ -30,6 +30,7 @@ dunce = "1"
 
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 cairn-core = { path = "../../crates/cairn-core", features = ["system-trash"] }
+texnotes-mcp = { path = "../../crates/texnotes-mcp" }
 notify = "8.2"
 notify-debouncer-full = "0.7"
 

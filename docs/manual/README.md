@@ -5,6 +5,7 @@ TeXnotes is a local-first notes app for mathematics, for Linux, Windows and Andr
 TeXnotes is based on [Cairn](https://github.com/lucas-pospor/cairn). The page on TeXmark is new; the other pages come from Cairn's manual, and where they say "Cairn" they mean this app.
 
 - [Writing in TeXmark](texmark.md): maths, theorems, references, numbering, Export to LaTeX and Build PDF.
+- [AI apps (MCP)](ai-apps.md): let Claude Desktop, Claude Code, Cursor or VS Code search, read and (if you allow it) edit a notebook.
 - [Getting started](getting-started.md): install Cairn and open a notebook.
 - [Notebooks and files](notebooks-and-files.md): the file tree, file names, images and other files, settings, symlinks.
 - [Editing](editing.md): Live Preview, tabs and autosave, panels, the word count, hotkeys.
