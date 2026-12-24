@@ -339,7 +339,16 @@ fn read(v: &Vault, opts: &Options, name: &str, args: &Value) -> Out {
             let tmd = entries.iter().filter(|e| e.kind == EntryKind::File && vpath::is_texmark(&e.path)).count();
             let folders: Vec<&str> =
                 entries.iter().filter(|e| e.kind == EntryKind::Dir && !e.path.contains('/')).map(|e| e.path.as_str()).collect();
-            let tags: Vec<Value> = v.tags().into_iter().take(50).map(|t| json!({"tag": t.tag, "notes": t.count})).collect();
+            // Tags of the notes really in the notebook only, most used first.
+            let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+            for e in entries.iter().filter(|e| e.kind == EntryKind::File && vpath::is_markdown(&e.path)) {
+                for t in v.note_info(&e.path).map(|i| i.tags).unwrap_or_default() {
+                    *counts.entry(t).or_default() += 1;
+                }
+            }
+            let mut counts: Vec<(String, usize)> = counts.into_iter().collect();
+            counts.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+            let tags: Vec<Value> = counts.into_iter().take(50).map(|(tag, n)| json!({"tag": tag, "notes": n})).collect();
             let bibs: Vec<String> = bibs(v).into_iter().map(|(p, e)| format!("{p} ({} entries)", e.len())).collect();
             Ok(pretty(&json!({
                 "folder": opts.root.display().to_string(),

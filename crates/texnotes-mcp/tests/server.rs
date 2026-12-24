@@ -336,7 +336,7 @@ fn a_client_with_only_url_questions_gets_no_changes() {
 fn links_out_of_the_notebook_are_not_followed() {
     let nb = notebook();
     let outside = tempfile::tempdir().unwrap();
-    std::fs::write(outside.path().join("secret.md"), "::: theorem {#thm:secret}\nPrivate words.\n:::\n").unwrap();
+    std::fs::write(outside.path().join("secret.md"), "#secrettag\n\n::: theorem {#thm:secret}\nPrivate words.\n:::\n").unwrap();
     std::fs::create_dir(outside.path().join("dir")).unwrap();
     std::os::unix::fs::symlink(outside.path().join("secret.md"), nb.path().join("Alias.md")).unwrap();
     std::os::unix::fs::symlink(outside.path().join("dir"), nb.path().join("Elsewhere")).unwrap();
@@ -353,8 +353,13 @@ fn links_out_of_the_notebook_are_not_followed() {
             call(4, "list_notes", json!({})),
             call(5, "edit_note", json!({"path": "Alias.md", "old_text": "Private", "new_text": "Public", "expected_hash": alias})),
             call(6, "create_note", json!({"path": "Elsewhere/New.tmd", "content": "x"})),
+            call(7, "notebook_overview", json!({})),
         ],
     );
+    let overview: Value = serde_json::from_str(text(by_id(&out, 7))).unwrap();
+    assert_eq!(overview["notes"], 2, "{overview}");
+    assert!(!overview["tags"].to_string().contains("secrettag"), "{overview}");
+    assert!(!overview["topFolders"].to_string().contains("Elsewhere"), "{overview}");
     assert!(is_error(by_id(&out, 1)));
     assert!(!text(by_id(&out, 2)).contains("Alias"));
     assert!(text(by_id(&out, 3)).starts_with("No label"));
