@@ -124,17 +124,14 @@ export const backend = {
       headers: { "x-dir": encodeURIComponent(dir), "x-name": encodeURIComponent(name) },
     }),
   syncStatus: () => invoke<SyncStatus>("sync_status"),
-  syncSetup: (args: { server: string; token: string; vaultId: string; device: string; passphrase: string }) =>
-    invoke<SyncStatus>("sync_setup", { args }),
-  /** Whether the server has this vault; it is not created. */
-  syncVaultExists: (args: { server: string; token: string; vaultId: string }) =>
-    invoke<boolean>("sync_vault_exists", { args: { server: args.server, token: args.token, vaultId: args.vaultId } }),
+  /** Connect to a Git repository; an empty branch takes the repository's default. */
+  syncSetup: (args: { url: string; token: string; branch: string; device: string }) => invoke<SyncStatus>("sync_setup", { args }),
   syncNow: () => invoke<SyncStatus>("sync_now"),
   syncCancel: () => invoke<void>("sync_cancel"),
   syncDisconnect: () => invoke<SyncStatus>("sync_disconnect"),
   syncHistory: (path: string) => invoke<HistoryEntry[]>("sync_history", { path }),
-  syncRevision: (seq: number) => invoke<{ path: string; text: string }>("sync_revision", { seq }),
-  syncRestore: (path: string, seq: number) => invoke<void>("sync_restore", { path, seq }),
+  syncRevision: (id: string, path: string) => invoke<{ path: string; text: string }>("sync_revision", { id, path }),
+  syncRestore: (path: string, id: string) => invoke<void>("sync_restore", { path, id }),
   defaultDeviceName: () => invoke<string>("default_device_name"),
   platform: () => invoke<string>("platform"),
   setWindowTitle: (title: string) => getCurrentWindow().setTitle(title),

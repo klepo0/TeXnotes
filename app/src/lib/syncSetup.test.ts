@@ -1,23 +1,22 @@
-// FINDING-164, FINDING-083: sync setup asks before it creates a vault the
-// server does not have (a mistyped or differently-cased name would start a
-// second, empty vault), and creates and connects only on yes.
+// Sync setup from Settings: the details go to the backend, which asks the
+// repository before it sets anything up; a failure goes back to the form, and
+// a setup given up while connecting leaves nothing behind.
 //
 // Run: cd app && npx vitest run src/lib/syncSetup.test.ts
 
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
 const calls: string[] = [];
-let exists = false;
+let fail: string | null = null;
+let release: (() => void) | null = null;
 
 vi.mock("./backend", () => ({
   backend: {
-    syncVaultExists: async (a: { vaultId: string }) => {
-      calls.push(`exists ${a.vaultId}`);
-      return exists;
-    },
-    syncSetup: async (a: { vaultId: string }) => {
-      calls.push(`setup ${a.vaultId}`);
-      return { root: "", configured: true, state: "idle", vaultId: a.vaultId, conflicts: [] };
+    syncSetup: async (a: { url: string; branch: string }) => {
+      calls.push(`setup ${a.url} ${a.branch || "(default)"}`);
+      await new Promise<void>((r) => (release = r));
+      if (fail) throw fail;
+      return { root: "", configured: true, state: "idle", repo: a.url, branch: a.branch || "main", conflicts: [], skipped: [] };
     },
     syncCancel: async () => {
       calls.push("cancel");
@@ -27,58 +26,42 @@ vi.mock("./backend", () => ({
 
 import { app } from "./app.svelte";
 
-const ARGS = { server: "https://notes.example.com", token: "t", vaultId: "Notes", device: "phone", passphrase: "long enough" };
+const ARGS = { url: "https://github.com/me/notes", token: "github_pat_x", branch: "", device: "phone" };
 const tick = () => new Promise((r) => setTimeout(r, 0));
-
-/** Start a setup and wait until it asks; returns the question and the running setup. */
-async function asked() {
-  const run = app.setupSync(ARGS);
-  await tick();
-  const d = app.dialog;
-  return { d, run };
-}
 
 beforeEach(() => {
   calls.length = 0;
-  app.dialog = null;
+  fail = null;
   app.syncSetup = null;
 });
 
-describe("sync setup with a vault name the server does not have", () => {
-  it("asks, and on no creates nothing and leaves the form as it was", async () => {
-    exists = false;
-    const { d, run } = await asked();
-    expect(d?.kind).toBe("confirm");
-    expect(d && "message" in d ? d.message : null).toBe("There's no notebook called Notes on this server. Create it?");
-    expect(app.syncSetup?.busy).toBe(true);
-    if (d?.kind === "confirm") d.resolve(false);
+describe("sync setup with a Git repository", () => {
+  it("connects and clears the form state", async () => {
+    const run = app.setupSync(ARGS);
+    await tick();
+    expect(app.syncSetup).toMatchObject({ busy: true, url: ARGS.url, device: "phone" });
+    release!();
     await run;
-    expect(calls).toEqual(["exists Notes"]);
-    expect(app.syncSetup).toMatchObject({ busy: false, error: null, vaultId: "Notes", server: ARGS.server });
-  });
-
-  it("creates and connects on yes", async () => {
-    exists = false;
-    const { d, run } = await asked();
-    if (d?.kind === "confirm") d.resolve(true);
-    await run;
-    expect(calls).toEqual(["exists Notes", "setup Notes"]);
+    expect(calls).toEqual(["setup https://github.com/me/notes (default)"]);
     expect(app.syncSetup).toBeNull();
   });
 
-  it("does not create the vault when the setup was cancelled while asking", async () => {
-    exists = false;
-    const { d, run } = await asked();
-    app.cancelSyncSetup();
-    if (d?.kind === "confirm") d.resolve(true);
+  it("shows why it failed and keeps what was typed", async () => {
+    fail = "the repository refused the access token";
+    const run = app.setupSync({ ...ARGS, branch: "notes" });
+    await tick();
+    release!();
     await run;
-    expect(calls).toEqual(["exists Notes", "cancel"]);
+    expect(app.syncSetup).toMatchObject({ busy: false, error: "the repository refused the access token", url: ARGS.url, branch: "notes" });
   });
 
-  it("connects without asking when the server has the vault", async () => {
-    exists = true;
-    await app.setupSync(ARGS);
-    expect(app.dialog).toBeNull();
-    expect(calls).toEqual(["exists Notes", "setup Notes"]);
+  it("ignores the answer of a setup that was cancelled", async () => {
+    const run = app.setupSync(ARGS);
+    await tick();
+    app.cancelSyncSetup();
+    release!();
+    await run;
+    expect(calls).toEqual(["setup https://github.com/me/notes (default)", "cancel"]);
+    expect(app.syncSetup).toBeNull();
   });
 });

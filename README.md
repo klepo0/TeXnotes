@@ -4,9 +4,9 @@
 
 <h1 align="center">TeXnotes</h1>
 
-TeXnotes is a local-first notes app for mathematics, for Linux, Windows and Android. Notes are written in [TeXmark](https://github.com/klepo0/texmark), Markdown that is secretly LaTeX: `$x^2$` and `$$ … $$` are maths, `::: theorem` opens a theorem, `@thm:main` refers to it, and any LaTeX command still works. A notebook is an ordinary folder of `.tmd` (and `.md`) files, so you can open the same folder in VS Code, put it under Git, or back it up however you like. Sync between your devices is optional and end-to-end encrypted, through a small server you run yourself.
+TeXnotes is a local-first notes app for mathematics, for Linux, Windows and Android. Notes are written in [TeXmark](https://github.com/klepo0/texmark), Markdown that is secretly LaTeX: `$x^2$` and `$$ … $$` are maths, `::: theorem` opens a theorem, `@thm:main` refers to it, and any LaTeX command still works. A notebook is an ordinary folder of `.tmd` (and `.md`) files, so you can open the same folder in VS Code, put it under Git, or back it up however you like. Sync between your devices is optional, through a Git repository such as a private one on GitHub: each sync is a commit, so the repository keeps every note's history. See [Sync with Git and GitHub](docs/manual/sync.md).
 
-TeXnotes is based on [Cairn](https://github.com/lucas-pospor/cairn) by Lucas Pospor (MIT), and keeps its notebooks, links, graph, search, sync, plugins and Android app. What it adds is TeXmark:
+TeXnotes is based on [Cairn](https://github.com/lucas-pospor/cairn) by Lucas Pospor (MIT), and keeps its notebooks, links, graph, search, plugins and Android app. Sync goes through Git instead of Cairn's own server. What it adds is TeXmark:
 
 - **Maths everywhere.** KaTeX draws `$…$`, `\(…\)`, `$$…$$`, `\[…\]` and `equation`, `align`, `gather` and the other display environments, in the reading view and in Live Preview as you type. A note's `\newcommand`, `\renewcommand`, `\def` and `\DeclareMathOperator` work in all its formulas. The editor completes LaTeX commands, your macros, environments, labels and `.bib` keys as you type.
 - **Theorems, numbered like the PDF.** `::: theorem [Title] {#thm:x}` … `:::` (or `\begin{theorem}`) shows "Theorem 1.2 (Title)." Theorem kinds share one counter within the section, sections are numbered in `.tmd` notes, and labelled equations get (1), (2), … as LaTeX numbers them.
@@ -38,10 +38,10 @@ Core logic (file operations, change detection, link parsing and resolution, sear
 cargo test -p cairn-core
 ```
 
-The sync server has its own tests:
+So does Git sync (`crates/texnotes-git`). Its HTTP tests run `git http-backend`, so they need `git` installed:
 
 ```bash
-cargo test -p cairn-server
+cargo test -p texnotes-git
 ```
 
 So does the Rust code of the app itself (`app/src-tauri`, package `cairn`). Run its unit tests with `--lib`, which builds only the tests and leaves the built app alone:
@@ -66,18 +66,17 @@ End-to-end tests drive the real app through WebDriver, so they need `tauri-drive
 
 ```bash
 cargo install tauri-driver --locked
-cargo build -p cairn-server
 cd app && npm run e2e:build && npm run e2e
 ```
 
-The tests create a throwaway notebook in the system temp folder and check the results on disk. `e2e/sync.test.mjs` also starts a sync server (`target/debug/cairn-server`) and uses the `sync_dir` example as a second device. `npm run e2e:build` builds the app and the `sync_dir` example but not the server binary, so build that with `cargo build -p cairn-server` as shown.
+The tests create a throwaway notebook in the system temp folder and check the results on disk. Some of the accessibility and Android tests still connect to Cairn's old sync server and need updating for Git sync.
 
 Run the Rust tests per crate, with `-p`. A plain `cargo build`, or `cargo test` at the workspace root, relinks `target/debug/cairn` without the UI built in. That binary expects the Vite dev server, so the end-to-end tests stop working until you run `npm run e2e:build` again.
 
 On Linux, to run end-to-end test files without windows on your desktop, or several runs at once, use `scripts/e2e-headless.sh` from the repository root. It needs `mutter`: each run gets its own headless Wayland display (`mutter --headless`) and its own WebDriver ports (`CAIRN_WD_PORT` and `CAIRN_WD_NATIVE_PORT`). It passes its arguments to `node --test`:
 
 ```bash
-scripts/e2e-headless.sh e2e/app.test.mjs e2e/sync.test.mjs
+scripts/e2e-headless.sh e2e/app.test.mjs
 ```
 
 Two more desktop test files are in `scripts/`. `npm run e2e` does not run them, so use the headless runner:
@@ -86,53 +85,13 @@ Two more desktop test files are in `scripts/`. `npm run e2e` does not run them, 
 scripts/e2e-headless.sh scripts/adv-fs-e2e.test.mjs scripts/adv-links-e2e.test.mjs
 ```
 
-Sync engine tests, including two simulated devices that edit, rename and delete concurrently through a real server, and a randomized test that checks that the devices converge without losing any edit (`CAIRN_FUZZ_SEEDS` sets how many random runs):
-
-```bash
-cargo test -p cairn-sync
-```
-
-Without `CAIRN_FUZZ_SEEDS`, that is 8 or 30 runs, depending on the test. After a change to sync, run more, for example 200:
-
-```bash
-CAIRN_FUZZ_SEEDS=200 cargo test -p cairn-sync
-```
-
-Some of these tests start the sync server as a separate process, so build it first:
-
-```bash
-cargo build -p cairn-server
-```
-
-`adv_sync_phone_fuzz.rs` syncs two Windows PCs, a phone on Android shared storage and a Linux desktop that spell folders differently, in random order. `CAIRN_PHONE_FUZZ_SEEDS` and `CAIRN_PHONE_FUZZ_STEPS` set how many runs it makes and how many steps each run has (4 and 80 without them); the top of the file lists its other settings. After a change to how sync handles folder spellings, run more:
-
-```bash
-CAIRN_PHONE_FUZZ_SEEDS=3000 CAIRN_PHONE_FUZZ_STEPS=200 CAIRN_PHONE_FUZZ_THREADS=8 cargo test -p cairn-sync --test adv_sync_phone_fuzz
-```
-
-`scripts/adv-sync-sem-fuzz.sh` runs the randomized three-device test over many seeds, with syncs one after another (`seq`) or overlapping (`overlap`), and lists the seeds that fail. The top of the script describes its arguments:
-
-```bash
-scripts/adv-sync-sem-fuzz.sh overlap 1000
-```
-
-Two more sync checks in `scripts/` run the server binary and the `sync_dir` example (`cargo build -p cairn-sync --example sync_dir`) as two devices. `adv-sync-robust-kill.py` kills the sync client with SIGKILL at random moments, and the server too with `--kill-server`, then checks that both devices end up with the same notes and that no line written was lost. `adv-fs-sync-repro.sh` replays three file-level defects that sync would spread (FINDING-011, FINDING-012, FINDING-049) and prints "held up" for each one that stays fixed:
-
-```bash
-scripts/adv-sync-robust-kill.py --iterations 80 --kill-server
-```
-
-```bash
-scripts/adv-fs-sync-repro.sh
-```
-
 Android end-to-end tests run on an emulator or phone through adb (they clear the app's data). The test files share the device, so run them one at a time, from the repository root after `. scripts/android-env.sh`:
 
 ```bash
 node --test --test-concurrency=1 e2e/android/*.test.mjs
 ```
 
-They need a debug APK (`cd app && npx tauri android build --debug --apk --target x86_64` for the emulator), the `sync_dir` example from `npm run e2e:build` and the server binary from `cargo build -p cairn-server`.
+They need a debug APK (`cd app && npx tauri android build --debug --apk --target x86_64` for the emulator).
 
 The emulator's memory use grows over long runs. `scripts/adv-android-run-all.sh` runs each test file on a freshly booted emulator instead, using an AVD named `cairn-test`. It runs every file in `e2e/android/`, or the files you name, writes logs to `e2e/.tmp/android-run/` and prints a summary at the end:
 
@@ -152,7 +111,7 @@ emulator -avd cairn-test -no-window -no-audio & scripts/adv-android-watchdog.sh 
 AVD=cairn-test-37 scripts/adv-android-run-all.sh e2e/android/local_network.test.mjs
 ```
 
-To check it on a phone with Android 17 by hand: run a sync server on a computer in the same Wi-Fi network and note the computer's address (for example `192.168.1.20`). Install the APK. If Cairn has or had the Nearby devices permission, reset it with `adb shell pm revoke app.cairn.notes android.permission.ACCESS_LOCAL_NETWORK` and `adb shell pm clear-permission-flags app.cairn.notes android.permission.ACCESS_LOCAL_NETWORK user-set user-fixed`: after a removal in Android settings alone, Android takes the first Don't allow as final. Open Settings, then Sync. Enter `http://192.168.1.20:8787` (or the server's address and port), fill in the rest and press Connect and sync. Android shows its prompt for nearby devices. Press Don't allow: within a few seconds, not after 30, the sync error names the server, says it is on your local network and names the setting. Press Connect and sync again and Allow: the notebook syncs. Then remove the permission in Android settings and open Cairn again: Settings, then Sync, shows "Press Sync now to allow it", no prompt shows by itself, and Sync now shows the prompt.
+To check it on a phone with Android 17 by hand: serve a Git repository over HTTP from a computer in the same Wi-Fi network (for example with Gitea, or `git http-backend` behind a web server) and note its address (for example `http://192.168.1.20:3000/me/notes.git`). Install the APK. If Cairn has or had the Nearby devices permission, reset it with `adb shell pm revoke app.cairn.notes android.permission.ACCESS_LOCAL_NETWORK` and `adb shell pm clear-permission-flags app.cairn.notes android.permission.ACCESS_LOCAL_NETWORK user-set user-fixed`: after a removal in Android settings alone, Android takes the first Don't allow as final. Open Settings, then Sync. Enter that address as the repository URL, fill in the rest and press Connect and sync. Android shows its prompt for nearby devices. Press Don't allow: within a few seconds, not after 30, the sync error names the server, says it is on your local network and names the setting. Press Connect and sync again and Allow: the notebook syncs. Then remove the permission in Android settings and open Cairn again: Settings, then Sync, shows "Press Sync now to allow it", no prompt shows by itself, and Sync now shows the prompt.
 
 ## Performance testing
 
@@ -172,8 +131,8 @@ The app logs how long it took from process start to the first painted screen (`U
 
 ```
 crates/cairn-core/   notebook (Vault in the code), file system abstraction, parser, index, search (Rust, no UI)
-crates/cairn-sync/   sync protocol, encryption, merge rules, client engine
-crates/cairn-server/ sync server (axum + SQLite), Dockerfile, compose file, Caddyfile
+crates/texnotes-git/ Git sync: commit, fetch, merge rules, push, HTTPS transport for libgit2
+crates/texnotes-mcp/ MCP server for AI apps
 app/src-tauri/       Tauri shell: commands, file watcher, sync thread, vault:// protocol
 app/src-tauri/gen/android/  Android project; SafPlugin.kt is the Storage Access Framework bridge, LocalNetworkPlugin.kt asks for the local network permission
 app/src/             Svelte UI and CodeMirror extensions
@@ -200,7 +159,7 @@ The Windows installers of Cairn are not signed yet. Once code signing through Si
 
 Cairn does not collect or send telemetry, analytics or crash reports, and it does not check for updates. It makes network connections in only two cases:
 
-- **Sync**, if you set up a sync server. Cairn then talks to the server address you entered, and only to it. What the server sees is described under [What the server can see](docs/manual/sync.md#what-the-server-can-see).
+- **Sync**, if you connect a Git repository. TeXnotes then talks to the repository address you entered, and only to it. What the repository holds is described under [What the repository can see](docs/manual/sync.md#what-the-repository-can-see).
 - **Remote images.** A note that links to an image by an `https://` address makes the window load that image from its host, which then sees your IP address and the request. Cairn loads no other remote content, and plugins have no network access.
 
 Cairn stores your notes, settings and plugin approvals only on your device and in the notebook folder you choose.

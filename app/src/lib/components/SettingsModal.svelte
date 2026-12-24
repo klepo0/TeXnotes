@@ -289,36 +289,30 @@
   }
 
   // ----- sync -----
-  let form = $state({ server: "", token: "", vaultId: "", device: "", passphrase: "", confirm: "" });
-  let mismatch = $state(false);
+  let form = $state({ url: "", token: "", branch: "", device: "" });
   // A setup goes on when Settings is closed; the store keeps it.
   const connecting = $derived(!!app.syncSetup?.busy);
-  const syncError = $derived(mismatch ? "The two passphrases do not match." : (app.syncSetup?.error ?? null));
+  const syncError = $derived(app.syncSetup?.error ?? null);
+  // A fine-grained token for one repository's contents, a year at most.
+  const TOKEN_URL =
+    "https://github.com/settings/personal-access-tokens/new?name=TeXnotes&description=Sync%20TeXnotes%20notebooks&contents=write&metadata=read&expires_in=365";
+  const NEW_REPO_URL = "https://github.com/new?name=notes&visibility=private&description=TeXnotes%20notebook";
 
   async function prepareSyncForm() {
     const last = app.syncSetup;
-    if (last && !form.server) Object.assign(form, { server: last.server, vaultId: last.vaultId, device: last.device });
+    if (last && !form.url) Object.assign(form, { url: last.url, branch: last.branch, device: last.device });
     if (!form.device) form.device = await backend.defaultDeviceName().catch(() => "");
-    if (!form.vaultId) form.vaultId = (app.vault?.name ?? "notes").toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "") || "notes";
   }
 
   async function connectSync() {
-    mismatch = form.passphrase !== form.confirm;
-    if (mismatch) return;
-    await app.setupSync({
-      server: form.server,
-      token: form.token,
-      vaultId: form.vaultId,
-      device: form.device,
-      passphrase: form.passphrase,
-    });
-    if (app.sync?.configured) form.passphrase = form.confirm = "";
+    await app.setupSync({ url: form.url, token: form.token, branch: form.branch, device: form.device });
+    if (app.sync?.configured) form.token = "";
   }
 
   async function disconnectSync() {
     const ok = await app.confirm({
       title: "Turn off sync",
-      message: "This device stops syncing. Your notes stay here and on the server.",
+      message: "This device stops syncing. Your notes stay here and in the repository.",
       okLabel: "Turn off",
     });
     if (ok) app.sync = await backend.syncDisconnect();
@@ -541,7 +535,7 @@
           <div class="row">
             <div>
               <b>Connected</b>
-              <p>Notebook <code>{app.sync.vaultId}</code> on {app.sync.server}, as "{app.sync.device}".</p>
+              <p>Branch <code>{app.sync.branch}</code> of <code>{app.sync.repo}</code>, as "{app.sync.device}".</p>
             </div>
             <span class="sync-state {app.sync.state}" data-testid="sync-state">{app.sync.state}</span>
           </div>
@@ -560,7 +554,7 @@
             <p class="muted">The last sync left these files out.</p>
             {#each app.sync.skipped as f}
               <div class="row snippet skipped" data-testid="sync-skipped">
-                <div><code>{f.path || "(a file from the server)"}</code><p>{f.reason}</p></div>
+                <div><code>{f.path || "(a file from the repository)"}</code><p>{f.reason}</p></div>
               </div>
             {/each}
           {/if}
@@ -574,27 +568,37 @@
             {/each}
           {/if}
           <div class="row">
-            <div><b>Turn off sync on this device</b><p>Notes are kept. You can connect again later with the same passphrase.</p></div>
+            <div><b>Turn off sync on this device</b><p>Notes are kept here and in the repository. You can connect again later.</p></div>
             <button class="btn" onclick={disconnectSync}>Turn off</button>
           </div>
         {:else}
           <p class="muted">
-            Sync keeps this notebook in step with your other devices through your own TeXnotes server. Notes are encrypted on this
-            device with your passphrase before they are sent; the server only stores encrypted data.
+            Sync keeps this notebook in step with your other devices through a Git repository, such as a private repository on
+            GitHub. Every sync is a commit, so the repository also keeps the history of each note.
+          </p>
+          <p class="warn">
+            Notes are stored in the repository as they are, not encrypted: anyone who can read the repository can read them. Use a
+            private repository.
           </p>
           <form class="sync-form" onsubmit={(e) => { e.preventDefault(); void connectSync(); }}>
-            <!-- No automatic capitals or corrections: a vault name typed as "Notes" instead of "notes" is another vault.
-                 inputmode, not type="url": the browser would refuse a URL without http(s):// before TeXnotes can explain it. -->
-            <label>Server URL<input class="text-input" inputmode="url" placeholder="https://notes.example.com" bind:value={form.server} required autocapitalize="off" autocorrect="off" spellcheck="false" data-testid="sync-server" /></label>
-            <label>Access token<input class="text-input" type="password" placeholder="CAIRN_TOKENS value on the server" bind:value={form.token} required data-testid="sync-token" /></label>
-            <label>Notebook name on the server<input class="text-input" bind:value={form.vaultId} pattern="[A-Za-z0-9_-]{'{'}1,64{'}'}" required autocapitalize="off" autocorrect="off" spellcheck="false" data-testid="sync-vault" /></label>
-            <label>This device's name<input class="text-input" bind:value={form.device} required autocapitalize="off" autocorrect="off" spellcheck="false" data-testid="sync-device" /></label>
-            <label>Encryption passphrase<input class="text-input" type="password" bind:value={form.passphrase} minlength="8" required data-testid="sync-pass" /></label>
-            <label>Passphrase again<input class="text-input" type="password" bind:value={form.confirm} minlength="8" required data-testid="sync-pass2" /></label>
-            <p class="warn">
-              Use the same notebook name and passphrase on every device. If you lose the passphrase, the data on the server cannot
-              be decrypted by anyone, including you.
+            <!-- inputmode, not type="url": the browser would refuse a URL without https:// before TeXnotes can explain it. -->
+            <label
+              >Repository URL<input class="text-input" inputmode="url" placeholder="https://github.com/you/notes" bind:value={form.url} required autocapitalize="off" autocorrect="off" spellcheck="false" data-testid="sync-url" /></label
+            >
+            <p class="muted small">
+              An empty repository is fine. <button type="button" class="linkish" onclick={() => app.openUrl(NEW_REPO_URL)}>Create a private repository on GitHub</button>
             </p>
+            <label>Access token<input class="text-input" type="password" placeholder="github_pat_…" bind:value={form.token} autocapitalize="off" autocorrect="off" spellcheck="false" data-testid="sync-token" /></label>
+            <p class="muted small">
+              <button type="button" class="linkish" onclick={() => app.openUrl(TOKEN_URL)}>Create a token on GitHub</button>: the link fills in
+              read and write access to <b>Contents</b>. Under <b>Repository access</b>, choose <b>Only select repositories</b> and pick
+              the notebook's repository. TeXnotes keeps the token on this device only.
+            </p>
+            <label
+              >Branch<input class="text-input" placeholder="the repository's default branch" bind:value={form.branch} autocapitalize="off" autocorrect="off" spellcheck="false" data-testid="sync-branch" /></label
+            >
+            <label>This device's name<input class="text-input" bind:value={form.device} required autocapitalize="off" autocorrect="off" spellcheck="false" data-testid="sync-device" /></label>
+            <p class="muted small">Commits from this device carry its name, and so do its conflict copies.</p>
             {#if syncError}<p class="err" data-testid="sync-error">{syncError}</p>{/if}
             <div class="inline">
               <button class="btn primary" type="submit" disabled={connecting} data-testid="sync-connect">{connecting ? "Connecting…" : "Connect and sync"}</button>

@@ -10,7 +10,7 @@
 
   let { path }: { path: string } = $props();
   let entries = $state<HistoryEntry[]>([]);
-  let selected = $state<number | null>(null);
+  let selected = $state<string | null>(null);
   let preview = $state<string>("");
   let error = $state<string | null>(null);
   let loading = $state(true);
@@ -20,24 +20,24 @@
       .syncHistory(path)
       .then((h) => {
         entries = h;
-        if (h[0]) void pick(h[0].seq);
+        if (h[0]) void pick(h[0].id);
       })
       .catch((e) => (error = String(e)))
       .finally(() => (loading = false));
   });
 
   // A deletion has no text: there is nothing to restore from it.
-  const selectedDeleted = $derived(entries.find((e) => e.seq === selected)?.deleted ?? false);
+  const selectedDeleted = $derived(entries.find((e) => e.id === selected)?.deleted ?? false);
 
-  async function pick(seq: number) {
-    selected = seq;
+  async function pick(id: string) {
+    selected = id;
     preview = "";
     if (selectedDeleted) {
       preview = "This version is a deletion. It has no text to restore.";
       return;
     }
     try {
-      const r = await backend.syncRevision(seq);
+      const r = await backend.syncRevision(id, path);
       preview = r.text;
     } catch (e) {
       preview = `Could not load this version: ${e}`;
@@ -92,9 +92,9 @@
       <ul>
         {#if loading}<li class="muted">Loading…</li>{/if}
         {#if error}<li class="err">{error}</li>{/if}
-        {#each entries as e (e.seq)}
+        {#each entries as e (e.id)}
           <li>
-            <button class:on={selected === e.seq} aria-current={selected === e.seq || undefined} onclick={() => pick(e.seq)} data-testid="history-entry">
+            <button class:on={selected === e.id} aria-current={selected === e.id || undefined} onclick={() => pick(e.id)} data-testid="history-entry">
               <span>{new Date(e.created * 1000).toLocaleString()}</span>
               <span class="muted small">{e.deleted ? "deleted" : `${e.device}`}</span>
             </button>
@@ -104,8 +104,8 @@
       <pre class="preview">{preview}</pre>
     </div>
     <footer>
-      <span class="muted small">Versions are kept on the sync server.</span>
-      <button class="btn primary" onclick={restore} disabled={selected == null || selected === entries[0]?.seq || selectedDeleted} data-testid="history-restore">Restore this version</button>
+      <span class="muted small">Versions are the commits in the Git repository.</span>
+      <button class="btn primary" onclick={restore} disabled={selected == null || selected === entries[0]?.id || selectedDeleted} data-testid="history-restore">Restore this version</button>
     </footer>
   </div>
 </div>

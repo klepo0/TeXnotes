@@ -153,8 +153,9 @@ export interface SyncStatus {
   root: string;
   configured: boolean;
   state: "off" | "idle" | "syncing" | "error";
-  server: string | null;
-  vaultId: string | null;
+  /** The Git repository's address. */
+  repo: string | null;
+  branch: string | null;
   device: string | null;
   lastSync: number | null;
   lastError: string | null;
@@ -166,7 +167,8 @@ export interface SyncStatus {
 }
 
 export interface HistoryEntry {
-  seq: number;
+  /** The commit. */
+  id: string;
   created: number;
   device: string;
   deleted: boolean;

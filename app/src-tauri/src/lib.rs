@@ -222,7 +222,6 @@ pub fn run() {
             commands::reveal_in_file_manager,
             commands::sync_status,
             commands::sync_setup,
-            commands::sync_vault_exists,
             commands::sync_now,
             commands::sync_cancel,
             commands::sync_disconnect,

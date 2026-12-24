@@ -10,7 +10,7 @@
     "check": "svelte-check --tsconfig ./tsconfig.json",
     "test": "vitest run",
     "tauri": "tauri",
-    "e2e:build": "cargo build -p cairn-server -p cairn-sync --example sync_dir && tauri build --debug --no-bundle",
+    "e2e:build": "tauri build --debug --no-bundle",
     "e2e": "node --test --test-concurrency=1 ../e2e/*.test.mjs",
     "e2e:android": "node --test ../e2e/android/"
   },
