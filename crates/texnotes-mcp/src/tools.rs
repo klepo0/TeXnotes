@@ -308,6 +308,7 @@ pub fn call(v: &Vault, opts: &Options, edits: bool, ask: &mut dyn Ask, name: &st
     };
     match ask.ask(&plan.question)? {
         Answer::No => return Ok(Err("The person said no: nothing was changed.".into())),
+        Answer::Cancelled => return Ok(Err("The call was cancelled: nothing was changed.".into())),
         Answer::Yes => {}
         // Only a person's own --allow-edits-without-asking stands for a yes.
         Answer::CannotAsk if opts.edits_without_asking => {}

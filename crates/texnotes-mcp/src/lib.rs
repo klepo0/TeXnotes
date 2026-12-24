@@ -20,7 +20,7 @@ pub mod latex;
 pub mod scan;
 mod tools;
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::io::{BufRead, Write};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -93,6 +93,16 @@ struct Conn<'a, R: BufRead, W: Write> {
     input: std::io::Lines<R>,
     out: &'a mut W,
     pending: VecDeque<Value>,
+    /// Requests the client cancelled (their ids as JSON text).
+    cancelled: HashSet<String>,
+}
+
+/// The request a `notifications/cancelled` message cancels, as JSON text.
+fn cancels(m: &Value) -> Option<String> {
+    if m.get("method").and_then(Value::as_str) != Some("notifications/cancelled") {
+        return None;
+    }
+    m.pointer("/params/requestId").map(Value::to_string)
 }
 
 impl<R: BufRead, W: Write> Conn<'_, R, W> {
@@ -129,6 +139,8 @@ pub(crate) enum Answer {
     No,
     /// The client cannot ask: its approval of the tool call stands for it.
     CannotAsk,
+    /// The client cancelled the tool call while the person was being asked.
+    Cancelled,
 }
 
 /// Lets tools ask the person (through the client) while they run.
@@ -138,6 +150,8 @@ pub(crate) trait Ask {
 
 struct Asker<'c, 'a, R: BufRead, W: Write> {
     conn: &'c mut Conn<'a, R, W>,
+    /// The tool call being run (its id as JSON text).
+    call: String,
     elicit: bool,
     next_id: &'c mut u64,
 }
@@ -159,6 +173,15 @@ impl<R: BufRead, W: Write> Ask for Asker<'_, '_, R, W> {
         let mut held = Vec::new();
         let answer = loop {
             let Some(m) = self.conn.next()? else { break Answer::No };
+            if let Some(c) = cancels(&m) {
+                let ours = c == self.call;
+                self.conn.cancelled.insert(c);
+                if ours {
+                    // Nothing more is done for this call, whatever the person answers later.
+                    break Answer::Cancelled;
+                }
+                continue;
+            }
             if m.get("id").and_then(Value::as_str) == Some(id.as_str()) && m.get("method").is_none() {
                 let action = m.pointer("/result/action").and_then(Value::as_str);
                 break if action == Some("accept") { Answer::Yes } else { Answer::No };
@@ -172,7 +195,7 @@ impl<R: BufRead, W: Write> Ask for Asker<'_, '_, R, W> {
 
 /// Serves MCP on `input`/`output` until the input ends.
 pub fn serve<R: BufRead, W: Write>(srv: &mut Server, input: R, output: &mut W) -> std::io::Result<()> {
-    let mut conn = Conn { input: input.lines(), out: output, pending: VecDeque::new() };
+    let mut conn = Conn { input: input.lines(), out: output, pending: VecDeque::new(), cancelled: HashSet::new() };
     while let Some(msg) = conn.next()? {
         let id = msg.get("id").cloned();
         let method = msg.get("method").and_then(Value::as_str).unwrap_or("").to_string();
@@ -181,10 +204,18 @@ pub fn serve<R: BufRead, W: Write>(srv: &mut Server, input: R, output: &mut W) -
             // A response to nothing we asked, or a stray: ignore.
             continue;
         }
+        if let Some(c) = cancels(&msg) {
+            conn.cancelled.insert(c);
+            continue;
+        }
         let Some(id) = id else {
-            // Notifications (initialized, cancelled, …) need no answer.
+            // Other notifications (initialized, progress, …) need no answer.
             continue;
         };
+        // A request cancelled before its turn came: not run, not answered.
+        if conn.cancelled.remove(&id.to_string()) {
+            continue;
+        }
         let reply = match method.as_str() {
             "initialize" => Ok(srv.initialize(&params)),
             "ping" => Ok(json!({})),
@@ -193,8 +224,12 @@ pub fn serve<R: BufRead, W: Write>(srv: &mut Server, input: R, output: &mut W) -
                 let name = params.get("name").and_then(Value::as_str).unwrap_or("").to_string();
                 let args = params.get("arguments").cloned().unwrap_or(json!({}));
                 let edits = srv.edits();
-                let mut asker = Asker { conn: &mut conn, elicit: srv.elicit, next_id: &mut srv.next_id };
+                let mut asker = Asker { conn: &mut conn, call: id.to_string(), elicit: srv.elicit, next_id: &mut srv.next_id };
                 let r = tools::call(&srv.vault, &srv.opts, edits, &mut asker, &name, &args)?;
+                // A cancelled call gets no answer (MCP cancellation).
+                if conn.cancelled.remove(&id.to_string()) {
+                    continue;
+                }
                 Ok(match r {
                     Ok(text) => json!({"content": [{"type": "text", "text": text}]}),
                     Err(text) => json!({"content": [{"type": "text", "text": text}], "isError": true}),
@@ -217,7 +252,12 @@ impl Server {
     fn initialize(&mut self, params: &Value) -> Value {
         let asked = params.get("protocolVersion").and_then(Value::as_str).unwrap_or("");
         let version = VERSIONS.iter().find(|v| **v == asked).copied().unwrap_or(VERSIONS[0]);
-        self.elicit = params.pointer("/capabilities/elicitation").is_some();
+        // Form questions: `elicitation: {}` (before modes existed) or with
+        // `form`. A client that offers only `url` cannot show one.
+        self.elicit = params
+            .pointer("/capabilities/elicitation")
+            .and_then(Value::as_object)
+            .is_some_and(|e| e.is_empty() || e.contains_key("form"));
         json!({
             "protocolVersion": version,
             "capabilities": {"tools": {"listChanged": false}},

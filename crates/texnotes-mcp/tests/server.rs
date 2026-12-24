@@ -284,3 +284,49 @@ fn sees_changes_made_on_disk_between_calls() {
     let out = run(&mut srv, &[call(1, "find_results", json!({"query": "fresh"}))]);
     assert!(text(by_id(&out, 1)).contains("Later.tmd"));
 }
+
+#[test]
+fn a_cancelled_call_changes_nothing_even_if_approved_later() {
+    let nb = notebook();
+    let data = tempfile::tempdir().unwrap();
+    let mut srv = server(nb.path(), data.path(), true);
+    let out = run(
+        &mut srv,
+        &[
+            init(true),
+            call(1, "create_note", json!({"path": "Late.tmd", "content": "x"})),
+            json!({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": 1, "reason": "user stopped"}}),
+            json!({"jsonrpc": "2.0", "id": "texnotes-ask-1", "result": {"action": "accept"}}),
+            // A request cancelled before its turn is not run either.
+            call(2, "create_note", json!({"path": "Later.tmd", "content": "x"})),
+            json!({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": 3}}),
+            call(3, "find_results", json!({})),
+            json!({"jsonrpc": "2.0", "id": "texnotes-ask-2", "result": {"action": "accept"}}),
+            json!({"jsonrpc": "2.0", "id": 4, "method": "ping"}),
+        ],
+    );
+    assert!(!nb.path().join("Late.tmd").exists());
+    assert!(!out.iter().any(|m| m["id"] == json!(1) || m["id"] == json!(3)), "{out:?}");
+    // The call that was not cancelled went on, and so does the connection.
+    assert!(nb.path().join("Later.tmd").exists());
+    assert!(!is_error(by_id(&out, 2)));
+    assert_eq!(by_id(&out, 4)["result"], json!({}));
+}
+
+#[test]
+fn a_client_with_only_url_questions_gets_no_changes() {
+    let nb = notebook();
+    let data = tempfile::tempdir().unwrap();
+    let mut srv = server(nb.path(), data.path(), true);
+    let mut url_only = init(false);
+    url_only["params"]["capabilities"] = json!({"elicitation": {"url": {}}});
+    let mut form = init(false);
+    form["params"]["capabilities"] = json!({"elicitation": {"form": {}, "url": {}}});
+    let tools = |out: &[Value]| -> Vec<String> {
+        by_id(out, 1)["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_string()).collect()
+    };
+    let out = run(&mut srv, &[url_only, json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})]);
+    assert!(!tools(&out).contains(&"edit_note".to_string()));
+    let out = run(&mut srv, &[form, json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})]);
+    assert!(tools(&out).contains(&"edit_note".to_string()));
+}
