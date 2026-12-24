@@ -153,9 +153,12 @@ export interface SyncStatus {
   root: string;
   configured: boolean;
   state: "off" | "idle" | "syncing" | "error";
-  server: string | null;
-  vaultId: string | null;
+  /** The Git repository's address. */
+  repo: string | null;
+  branch: string | null;
   device: string | null;
+  /** The GitHub user, when signed in with GitHub. */
+  githubUser: string | null;
   lastSync: number | null;
   lastError: string | null;
   lastPulled: number;
@@ -165,8 +168,24 @@ export interface SyncStatus {
   skipped: { path: string; reason: string }[];
 }
 
+export interface GithubRepository {
+  /** owner/name */
+  fullName: string;
+  url: string;
+  defaultBranch: string;
+  private: boolean;
+}
+
+export interface GithubSignedIn {
+  user: string;
+  repositories: GithubRepository[];
+  /** Where the user picks the repositories TeXnotes may reach. */
+  installUrl: string;
+}
+
 export interface HistoryEntry {
-  seq: number;
+  /** The commit. */
+  id: string;
   created: number;
   device: string;
   deleted: boolean;

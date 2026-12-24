@@ -11,7 +11,8 @@
   import { isMobile } from "../platform";
   import Icon from "./Icon.svelte";
   import type { PluginInfo } from "../plugins";
-  import { errorMessage } from "../types";
+  import { errorMessage, type GithubRepository } from "../types";
+  import { keepPick, publicWarning } from "../githubPick";
   import { CORE_PLUGINS } from "../corePlugins";
   import { option, pluginOn as corePluginOn, setOption, setPluginOn, type CorePlugin } from "../corePlugins/core";
   import { THEMES, choiceSettings, listedTheme, themeFor, themeInUse } from "../themes";
@@ -289,36 +290,98 @@
   }
 
   // ----- sync -----
-  let form = $state({ server: "", token: "", vaultId: "", device: "", passphrase: "", confirm: "" });
-  let mismatch = $state(false);
+  let form = $state({ url: "", token: "", branch: "", device: "" });
   // A setup goes on when Settings is closed; the store keeps it.
   const connecting = $derived(!!app.syncSetup?.busy);
-  const syncError = $derived(mismatch ? "The two passphrases do not match." : (app.syncSetup?.error ?? null));
+  const syncError = $derived(app.syncSetup?.error ?? null);
+  // A fine-grained token for one repository's contents, a year at most.
+  const TOKEN_URL =
+    "https://github.com/settings/personal-access-tokens/new?name=TeXnotes&description=Sync%20TeXnotes%20notebooks&contents=write&metadata=read&expires_in=365";
+  const NEW_REPO_URL = "https://github.com/new?name=notes&visibility=private&description=TeXnotes%20notebook";
+
+  // Sign in with GitHub: "idle", then "code" (waiting for the user to enter
+  // it on GitHub), then "in" (pick a repository).
+  let gh = $state<{
+    available: boolean;
+    phase: "idle" | "starting" | "code" | "in";
+    code: string;
+    verifyUrl: string;
+    user: string;
+    repos: GithubRepository[];
+    installUrl: string;
+    picked: string;
+    error: string | null;
+    refreshing: boolean;
+  }>({ available: false, phase: "idle", code: "", verifyUrl: "", user: "", repos: [], installUrl: "", picked: "", error: null, refreshing: false });
+  let showToken = $state(false);
+  // Counts sign-ins here: the answer of one that was given up is dropped.
+  let ghAttempt = 0;
+
+  async function signInWithGithub() {
+    const mine = ++ghAttempt;
+    gh.error = null;
+    gh.phase = "starting";
+    try {
+      const c = await backend.githubSignInStart();
+      if (mine !== ghAttempt) return;
+      Object.assign(gh, { phase: "code", code: c.userCode, verifyUrl: c.verificationUri });
+      const done = await backend.githubSignInWait(c.attempt);
+      if (mine !== ghAttempt) return;
+      // Nothing is picked: notes go there unencrypted.
+      Object.assign(gh, { phase: "in", user: done.user, repos: done.repositories, installUrl: done.installUrl, picked: "" });
+    } catch (e) {
+      if (mine === ghAttempt) Object.assign(gh, { phase: "idle", error: errorMessage(e) });
+    }
+  }
+
+  async function openGithubCode() {
+    await navigator.clipboard.writeText(gh.code).catch(() => {});
+    app.openUrl(gh.verifyUrl);
+  }
+
+  function cancelGithub() {
+    ghAttempt++;
+    gh.phase = "idle";
+    void backend.githubSignInCancel().catch(() => {});
+  }
+
+  async function refreshGithubRepos() {
+    gh.refreshing = true;
+    gh.error = null;
+    try {
+      const r = await backend.githubRepositories();
+      gh.repos = r.repositories;
+      gh.picked = keepPick(gh.repos, gh.picked);
+    } catch (e) {
+      gh.error = errorMessage(e);
+    } finally {
+      gh.refreshing = false;
+    }
+  }
+
+  async function connectGithub() {
+    const warning = publicWarning(gh.repos.find((r) => r.url === gh.picked));
+    if (warning && !(await app.confirm(warning))) return;
+    await app.setupSync({ url: gh.picked, token: "", branch: "", device: form.device, github: true });
+    if (app.sync?.configured) gh.phase = "idle";
+  }
 
   async function prepareSyncForm() {
+    if (!gh.available) gh.available = await backend.githubAvailable().then((a) => a.available).catch(() => false);
     const last = app.syncSetup;
-    if (last && !form.server) Object.assign(form, { server: last.server, vaultId: last.vaultId, device: last.device });
+    if (last && !form.url) Object.assign(form, { url: last.url, branch: last.branch, device: last.device });
     if (!form.device) form.device = await backend.defaultDeviceName().catch(() => "");
-    if (!form.vaultId) form.vaultId = (app.vault?.name ?? "notes").toLowerCase().replace(/[^a-z0-9_-]+/g, "-").replace(/^-+|-+$/g, "") || "notes";
   }
 
   async function connectSync() {
-    mismatch = form.passphrase !== form.confirm;
-    if (mismatch) return;
-    await app.setupSync({
-      server: form.server,
-      token: form.token,
-      vaultId: form.vaultId,
-      device: form.device,
-      passphrase: form.passphrase,
-    });
-    if (app.sync?.configured) form.passphrase = form.confirm = "";
+    await app.setupSync({ url: form.url, token: form.token, branch: form.branch, device: form.device });
+    if (app.sync?.configured) form.token = "";
   }
 
   async function disconnectSync() {
     const ok = await app.confirm({
       title: "Turn off sync",
-      message: "This device stops syncing. Your notes stay here and on the server.",
+      message: "This device stops syncing. Your notes stay here and in the repository.",
       okLabel: "Turn off",
     });
     if (ok) app.sync = await backend.syncDisconnect();
@@ -541,7 +604,8 @@
           <div class="row">
             <div>
               <b>Connected</b>
-              <p>Notebook <code>{app.sync.vaultId}</code> on {app.sync.server}, as "{app.sync.device}".</p>
+              <p>Branch <code>{app.sync.branch}</code> of <code>{app.sync.repo}</code>, as "{app.sync.device}".</p>
+              {#if app.sync.githubUser}<p class="muted small">Signed in with GitHub as {app.sync.githubUser}.</p>{/if}
             </div>
             <span class="sync-state {app.sync.state}" data-testid="sync-state">{app.sync.state}</span>
           </div>
@@ -560,7 +624,7 @@
             <p class="muted">The last sync left these files out.</p>
             {#each app.sync.skipped as f}
               <div class="row snippet skipped" data-testid="sync-skipped">
-                <div><code>{f.path || "(a file from the server)"}</code><p>{f.reason}</p></div>
+                <div><code>{f.path || "(a file from the repository)"}</code><p>{f.reason}</p></div>
               </div>
             {/each}
           {/if}
@@ -574,33 +638,90 @@
             {/each}
           {/if}
           <div class="row">
-            <div><b>Turn off sync on this device</b><p>Notes are kept. You can connect again later with the same passphrase.</p></div>
+            <div><b>Turn off sync on this device</b><p>Notes are kept here and in the repository. You can connect again later.</p></div>
             <button class="btn" onclick={disconnectSync}>Turn off</button>
           </div>
         {:else}
           <p class="muted">
-            Sync keeps this notebook in step with your other devices through your own TeXnotes server. Notes are encrypted on this
-            device with your passphrase before they are sent; the server only stores encrypted data.
+            Sync keeps this notebook in step with your other devices through a Git repository, such as a private repository on
+            GitHub. Every sync is a commit, so the repository also keeps the history of each note.
           </p>
+          <p class="warn">
+            Notes are stored in the repository as they are, not encrypted: anyone who can read the repository can read them. Use a
+            private repository.
+          </p>
+          {#if gh.available}
+            <div class="sync-form" data-testid="github-sign-in">
+              {#if gh.phase === "idle" || gh.phase === "starting"}
+                <div class="inline">
+                  <button class="btn primary" onclick={signInWithGithub} disabled={gh.phase === "starting"} data-testid="github-sign-in-start">Sign in with GitHub</button>
+                </div>
+                <p class="muted small">You choose on GitHub which repositories TeXnotes may use. It can only read and write their files.</p>
+              {:else if gh.phase === "code"}
+                <p>Enter this code on GitHub:</p>
+                <p class="gh-code" data-testid="github-code">{gh.code}</p>
+                <div class="inline">
+                  <button class="btn primary" onclick={openGithubCode} data-testid="github-open">Copy code and open GitHub</button>
+                  <button class="btn" onclick={cancelGithub}>Cancel</button>
+                </div>
+                <p class="muted small">Waiting for GitHub… This page goes on by itself once you have entered the code.</p>
+              {:else}
+                <p>Signed in as <b>{gh.user}</b>.</p>
+                {#if gh.repos.length}
+                  <label
+                    >Repository<select class="text-input" bind:value={gh.picked} data-testid="github-repo">
+                      <option value="" disabled>Choose the notebook's repository</option>
+                      {#each gh.repos as r (r.url)}<option value={r.url}>{r.fullName}{r.private ? "" : " (public)"}</option>{/each}
+                    </select></label
+                  >
+                {:else}
+                  <p class="muted" data-testid="github-no-repos">TeXnotes cannot use any of your repositories yet. Choose the notebook's repository on GitHub, then refresh the list.</p>
+                {/if}
+                <p class="muted small">
+                  <button type="button" class="linkish" onclick={() => app.openUrl(gh.installUrl)}>Choose repositories on GitHub</button>
+                  · <button type="button" class="linkish" onclick={() => app.openUrl(NEW_REPO_URL)}>Create a private repository</button>
+                  · <button type="button" class="linkish" onclick={refreshGithubRepos} disabled={gh.refreshing}>{gh.refreshing ? "Refreshing…" : "Refresh list"}</button>
+                </p>
+                <label>This device's name<input class="text-input" bind:value={form.device} required autocapitalize="off" autocorrect="off" spellcheck="false" /></label>
+                {#if syncError}<p class="err">{syncError}</p>{/if}
+                <div class="inline">
+                  <button class="btn primary" onclick={connectGithub} disabled={connecting || !gh.picked || !form.device.trim()} data-testid="github-connect">{connecting ? "Connecting…" : "Connect and sync"}</button>
+                  {#if connecting}<button class="btn" type="button" onclick={() => app.cancelSyncSetup()}>Cancel</button>{/if}
+                </div>
+              {/if}
+              {#if gh.error}<p class="err" data-testid="github-error">{gh.error}</p>{/if}
+            </div>
+            {#if gh.phase !== "in"}
+              <p class="muted small"><button type="button" class="linkish" onclick={() => (showToken = !showToken)} data-testid="sync-use-token">{showToken ? "Hide the access token form" : "Or connect with an access token"}</button></p>
+            {/if}
+          {/if}
+          {#if !gh.available || (showToken && gh.phase !== "in")}
           <form class="sync-form" onsubmit={(e) => { e.preventDefault(); void connectSync(); }}>
-            <!-- No automatic capitals or corrections: a vault name typed as "Notes" instead of "notes" is another vault.
-                 inputmode, not type="url": the browser would refuse a URL without http(s):// before TeXnotes can explain it. -->
-            <label>Server URL<input class="text-input" inputmode="url" placeholder="https://notes.example.com" bind:value={form.server} required autocapitalize="off" autocorrect="off" spellcheck="false" data-testid="sync-server" /></label>
-            <label>Access token<input class="text-input" type="password" placeholder="CAIRN_TOKENS value on the server" bind:value={form.token} required data-testid="sync-token" /></label>
-            <label>Notebook name on the server<input class="text-input" bind:value={form.vaultId} pattern="[A-Za-z0-9_-]{'{'}1,64{'}'}" required autocapitalize="off" autocorrect="off" spellcheck="false" data-testid="sync-vault" /></label>
-            <label>This device's name<input class="text-input" bind:value={form.device} required autocapitalize="off" autocorrect="off" spellcheck="false" data-testid="sync-device" /></label>
-            <label>Encryption passphrase<input class="text-input" type="password" bind:value={form.passphrase} minlength="8" required data-testid="sync-pass" /></label>
-            <label>Passphrase again<input class="text-input" type="password" bind:value={form.confirm} minlength="8" required data-testid="sync-pass2" /></label>
-            <p class="warn">
-              Use the same notebook name and passphrase on every device. If you lose the passphrase, the data on the server cannot
-              be decrypted by anyone, including you.
+            <!-- inputmode, not type="url": the browser would refuse a URL without https:// before TeXnotes can explain it. -->
+            <label
+              >Repository URL<input class="text-input" inputmode="url" placeholder="https://github.com/you/notes" bind:value={form.url} required autocapitalize="off" autocorrect="off" spellcheck="false" data-testid="sync-url" /></label
+            >
+            <p class="muted small">
+              An empty repository is fine. <button type="button" class="linkish" onclick={() => app.openUrl(NEW_REPO_URL)}>Create a private repository on GitHub</button>
             </p>
+            <label>Access token<input class="text-input" type="password" placeholder="github_pat_…" bind:value={form.token} autocapitalize="off" autocorrect="off" spellcheck="false" data-testid="sync-token" /></label>
+            <p class="muted small">
+              <button type="button" class="linkish" onclick={() => app.openUrl(TOKEN_URL)}>Create a token on GitHub</button>: the link fills in
+              read and write access to <b>Contents</b>. Under <b>Repository access</b>, choose <b>Only select repositories</b> and pick
+              the notebook's repository. TeXnotes keeps the token on this device only.
+            </p>
+            <label
+              >Branch<input class="text-input" placeholder="the repository's default branch" bind:value={form.branch} autocapitalize="off" autocorrect="off" spellcheck="false" data-testid="sync-branch" /></label
+            >
+            <label>This device's name<input class="text-input" bind:value={form.device} required autocapitalize="off" autocorrect="off" spellcheck="false" data-testid="sync-device" /></label>
+            <p class="muted small">Commits from this device carry its name, and so do its conflict copies.</p>
             {#if syncError}<p class="err" data-testid="sync-error">{syncError}</p>{/if}
             <div class="inline">
               <button class="btn primary" type="submit" disabled={connecting} data-testid="sync-connect">{connecting ? "Connecting…" : "Connect and sync"}</button>
               {#if connecting}<button class="btn" type="button" onclick={() => app.cancelSyncSetup()} data-testid="sync-cancel">Cancel</button>{/if}
             </div>
           </form>
+          {/if}
         {/if}
       {:else if section === "core-plugins"}
         <h3>Core plugins</h3>
@@ -976,6 +1097,12 @@
     font-size: 13px;
     user-select: text;
   }
+  .gh-code {
+    font: 600 1.6em var(--font-mono, monospace);
+    letter-spacing: 0.1em;
+    user-select: all;
+  }
+
   .sync-state {
     font-size: 12px;
     text-transform: uppercase;

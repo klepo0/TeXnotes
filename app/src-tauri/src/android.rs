@@ -349,7 +349,7 @@ fn local_network<R: Runtime>(app: &tauri::AppHandle<R>, ask: bool) -> String {
 /// shown; without it (a sync in the background) nothing is asked. The error
 /// says how to allow it. `cancelled`: the user gave up the setup meanwhile,
 /// so no prompt is shown; the caller's request then reports the cancel.
-pub fn allow_server<R: Runtime>(app: &tauri::AppHandle<R>, server: &str, ask: bool, cancelled: &dyn Fn() -> bool) -> Result<(), cairn_sync::SyncError> {
+pub fn allow_server<R: Runtime>(app: &tauri::AppHandle<R>, server: &str, ask: bool, cancelled: &dyn Fn() -> bool) -> Result<(), texnotes_git::SyncError> {
     use crate::local_network::{answers, denied_text, local_addrs, PROBE};
     // Granted is the usual case: then the server's name is not even resolved.
     let now = local_network(app, false);
@@ -360,7 +360,7 @@ pub fn allow_server<R: Runtime>(app: &tauri::AppHandle<R>, server: &str, ask: bo
     if answers(&addrs, PROBE) || cancelled() {
         return Ok(());
     }
-    let refused = |can_ask| Err(cairn_sync::SyncError::Network(denied_text(server, can_ask)));
+    let refused = |can_ask| Err(texnotes_git::SyncError::Network(denied_text(server, can_ask)));
     if !ask {
         // Sync now can ask, unless the user refused for good earlier.
         return refused(now == "prompt");
@@ -377,8 +377,8 @@ pub fn allow_server<R: Runtime>(app: &tauri::AppHandle<R>, server: &str, ask: bo
 /// permission, add how to allow it. Android may count the server as on the
 /// local network although `local_network::is_local` does not (a public
 /// IPv6 address on the phone's own network).
-pub fn explain_timeout<R: Runtime>(app: &tauri::AppHandle<R>, e: cairn_sync::SyncError) -> cairn_sync::SyncError {
-    use cairn_sync::{transport::TIMED_OUT, SyncError};
+pub fn explain_timeout<R: Runtime>(app: &tauri::AppHandle<R>, e: texnotes_git::SyncError) -> texnotes_git::SyncError {
+    use texnotes_git::{SyncError, TIMED_OUT};
     match e {
         SyncError::Network(m) if m == TIMED_OUT && local_network(app, false) != "granted" => {
             SyncError::Network(format!("{m}. {}", crate::local_network::TIMEOUT_HINT))

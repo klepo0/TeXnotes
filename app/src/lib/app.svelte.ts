@@ -22,7 +22,7 @@ import { lineBreaksOf, textWithLineBreaks } from "./editor/lineBreaks";
 import { isMobile, isWindows, narrowQuery } from "./platform";
 import texmark from "./texmark/vendor/texmark.mjs";
 import { changes as heldChanges, wanted as heldWanted, wellFormed, TEXT_LIMIT, type Sent } from "./held";
-import type { SessionEndNews } from "./backend";
+import type { SessionEndNews, SyncSetupArgs } from "./backend";
 import { PluginHost } from "./plugins";
 import { coreCommands, type CoreHost } from "./corePlugins/core";
 import { CORE_PLUGINS } from "./corePlugins";
@@ -154,7 +154,7 @@ class App {
    * Sync setup started in Settings: in progress, or how it failed. Kept here
    * so that closing Settings does not lose it.
    */
-  syncSetup = $state<{ id: number; busy: boolean; error: string | null; server: string; vaultId: string; device: string } | null>(null);
+  syncSetup = $state<{ id: number; busy: boolean; error: string | null; url: string; branch: string; device: string } | null>(null);
   /** Path whose version history is shown, if any. Set it with openHistory(). */
   historyFor = $state<string | null>(null);
   /** Vault being opened, if any (a large shared folder on Android takes many seconds). */
@@ -434,32 +434,17 @@ class App {
   }
 
   /**
-   * Set up sync with the details from Settings (see `syncSetup`). A vault the
-   * server does not have is only created when the user says so: a mistyped
-   * name would start a second, empty vault.
+   * Set up sync with the details from Settings (see `syncSetup`): the
+   * repository is asked first, so a wrong address or token sets nothing up.
    */
-  async setupSync(args: { server: string; token: string; vaultId: string; device: string; passphrase: string }) {
+  async setupSync(args: SyncSetupArgs) {
     const id = ++this.syncSetupId;
-    this.syncSetup = { id, busy: true, error: null, server: args.server, vaultId: args.vaultId, device: args.device };
+    this.syncSetup = { id, busy: true, error: null, url: args.url, branch: args.branch, device: args.device };
     try {
-      if (!(await backend.syncVaultExists(args))) {
-        const create =
-          this.syncSetup?.id === id &&
-          (await this.confirm({
-            title: "New notebook",
-            message: `There's no notebook called ${args.vaultId.trim()} on this server. Create it?`,
-            okLabel: "Create",
-          }));
-        if (this.syncSetup?.id !== id) return;
-        if (!create) {
-          // Back to the form, to correct the name.
-          this.syncSetup = { ...this.syncSetup, busy: false };
-          return;
-        }
-      }
+      const st = await backend.syncSetup(args);
       if (this.syncSetup?.id !== id) return;
-      this.sync = await backend.syncSetup(args);
-      if (this.syncSetup?.id === id) this.syncSetup = null;
+      this.sync = st;
+      this.syncSetup = null;
     } catch (e) {
       if (this.syncSetup?.id === id) this.syncSetup = { ...this.syncSetup, busy: false, error: errorMessage(e) };
     }

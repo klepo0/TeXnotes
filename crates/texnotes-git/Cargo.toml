@@ -1,0 +1,25 @@
+[package]
+name = "texnotes-git"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Syncs a TeXnotes notebook through a Git repository (GitHub or any HTTPS Git host)."
+
+[dependencies]
+cairn-core = { path = "../cairn-core", default-features = false }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+log.workspace = true
+parking_lot.workspace = true
+# libgit2 built in, without its own HTTPS (OpenSSL) or SSH: requests go
+# through src/http.rs, which uses rustls with the public certificate
+# authorities, on every platform including Android.
+git2 = { version = "0.22", default-features = false, features = ["vendored-libgit2"] }
+ureq = "=3.4.2"
+base64 = "0.22"
+diffy = "0.4"
+
+[dev-dependencies]
+tempfile = "3"
+base64 = "0.22"

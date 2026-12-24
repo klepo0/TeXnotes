@@ -3,7 +3,6 @@ name: Release files
 # Builds the release files and attaches them to the GitHub release of the tag,
 # then writes SHA256SUMS over every file the release has:
 #   - the Windows installer, TeXnotes_<version>_x64-setup.exe (not signed);
-#   - the sync server's Docker image;
 #   - the signed universal APK, only when the repository variable
 #     ANDROID_RELEASE is "true" (see below).
 #
@@ -239,39 +238,11 @@ jobs:
         run: |
           gh release upload "$TAG" "$APK" --clobber
 
-  server-image:
-    needs: prepare
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ needs.prepare.outputs.sha }}
-
-      - name: Check that the tag names the version in the code
-        run: |
-          v="${TAG#v}"
-          grep -qx "version = \"$v\"" Cargo.toml || { echo "Cargo.toml is not at version $v"; exit 1; }
-          echo "VERSION=$v" >> "$GITHUB_ENV"
-
-      # For x86_64, under the name that docs/manual/sync.md gives.
-      - name: Build the server image
-        run: |
-          docker build -f crates/cairn-server/Dockerfile -t "cairn-server:$VERSION" .
-          docker save "cairn-server:$VERSION" | gzip -9 > "cairn-server-$VERSION-docker-image.tar.gz"
-
-      - name: Attach the image to the release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release upload "$TAG" "cairn-server-$VERSION-docker-image.tar.gz" --clobber
-
   # Runs when every build that ran succeeded (the APK job may be skipped), and
   # publishes the release as the top of this file says.
   checksums:
-    needs: [prepare, windows, apk, server-image]
-    if: ${{ !cancelled() && needs.windows.result == 'success' && needs.server-image.result == 'success' && (needs.apk.result == 'success' || needs.apk.result == 'skipped') }}
+    needs: [prepare, windows, apk]
+    if: ${{ !cancelled() && needs.windows.result == 'success' && (needs.apk.result == 'success' || needs.apk.result == 'skipped') }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write

@@ -3,7 +3,7 @@
 // attributes and string literals in the Svelte and TypeScript code, and string
 // literals in the Rust crates, the Tauri shell and the Android code (error
 // messages reach the UI). The code keeps the old word in its names (Vault,
-// vaultId, app.vault, vault://, the sync API), so only strings are checked,
+// app.vault, vault://), so only strings are checked,
 // and ALLOWED lists the strings that are names, not text.
 
 import { readdirSync, readFileSync } from "node:fs";
@@ -21,11 +21,6 @@ const ALLOWED: { text: string | RegExp; why: string }[] = [
   { text: "app:close-vault", why: "a command id; hotkeys in .cairn/settings.json are saved under it" },
   { text: "vault-changed", why: "the name of the Tauri event for changes on disk" },
   { text: /^(vault:\/\/|http:\/\/vault\.localhost\/)/, why: "the vault:// scheme that serves the notebook's files" },
-  { text: "cairn-vault-key-v1", why: "associated data of the key envelope; another value cannot open existing keys" },
-  { text: /^\/vaults\//, why: "paths of the sync server's API" },
-  { text: /^\s*(PRAGMA|SELECT|INSERT|CREATE)\b/, why: "SQL for the sync server's tables" },
-  { text: "no such vault", why: "the sync server's error body, which older apps match; the app shows it as no such notebook" },
-  { text: "vault exists", why: "the sync server's error body; the app shows it in its own words" },
 ];
 
 interface Hit {
@@ -198,7 +193,7 @@ function allStrings(): Hit[] {
   const isTestFile = /\.test\.ts$|\.testutil\.ts$|\.d\.ts$/;
   for (const f of files("app/src/", /\.svelte$/)) hits.push(...svelteStrings(f, read(f)));
   for (const f of files("app/src/", /\.(ts|js)$/)) if (!isTestFile.test(f)) hits.push(...typescriptStrings(f, read(f)));
-  for (const dir of ["crates/cairn-core/src/", "crates/cairn-sync/src/", "crates/cairn-server/src/", "app/src-tauri/src/"])
+  for (const dir of ["crates/cairn-core/src/", "crates/texnotes-git/src/", "app/src-tauri/src/"])
     for (const f of files(dir, /\.rs$/)) hits.push(...codeStrings(f, read(f), "rs"));
   const android = "app/src-tauri/gen/android/app/src/main/";
   for (const f of files(android, /\.(kt|java)$/)) hits.push(...codeStrings(f, read(f), "kt"));

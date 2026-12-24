@@ -315,7 +315,7 @@ pub async fn recreate_note(
 /// merge runs on a blocking thread: the main thread never waits for it.
 #[tauri::command]
 pub async fn merge_text(base: String, ours: String, theirs: String) -> Result<Option<String>, String> {
-    tauri::async_runtime::spawn_blocking(move || cairn_sync::merge_text(&base, &ours, &theirs))
+    tauri::async_runtime::spawn_blocking(move || texnotes_git::merge_text(&base, &ours, &theirs))
         .await
         .map_err(|e| e.to_string())
 }
@@ -349,14 +349,9 @@ pub async fn rename_entry(
 ) -> CmdResult<Vec<Change>> {
     let v = vault(&state)?;
     // Not to a name that differs only in case from another entry there, as
-    // with create (`Vault::rename` takes it, for sync).
+    // with create (`Vault::rename` takes it).
     v.check_rename(&from, &to)?;
-    // Through sync, which records the rename for its next run.
-    let sync = state.sync.lock().clone();
-    let c = match sync {
-        Some(s) => s.rename(&v, &from, &to)?,
-        None => v.rename(&from, &to)?,
-    };
+    let c = v.rename(&from, &to)?;
     #[cfg(windows)]
     state.held.lock().renamed(&from, &to);
     emit(&app, &c);
@@ -819,48 +814,83 @@ pub async fn sync_status(state: State<'_, AppState>) -> Result<crate::sync::Sync
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SyncSetupArgs {
-    server: String,
+    url: String,
     token: String,
-    vault_id: String,
+    /// Empty: the repository's default branch.
+    branch: String,
     device: String,
-    passphrase: String,
+    /// Use the GitHub sign-in (see `github_sign_in_wait`) instead of `token`.
+    #[serde(default)]
+    github: bool,
 }
 
-fn sync_settings(server: &str, token: &str, vault_id: &str, device: &str) -> cairn_sync::engine::SyncSettings {
-    cairn_sync::engine::SyncSettings {
-        server: server.trim().trim_end_matches('/').to_string(),
-        token: token.trim().to_string(),
-        vault_id: vault_id.trim().to_string(),
-        device: device.trim().to_string(),
+/// The repository address as Git wants it: no spaces, no trailing slash,
+/// and a GitHub page address (…/tree/main, …/blob/…) cut back to the
+/// repository's.
+fn repo_url(url: &str) -> String {
+    let url = url.trim().trim_end_matches('/');
+    if let Some(rest) = url.strip_prefix("https://github.com/") {
+        let parts: Vec<&str> = rest.split('/').collect();
+        if parts.len() >= 2 {
+            return format!("https://github.com/{}/{}", parts[0], parts[1]);
+        }
     }
+    url.to_string()
 }
 
 #[tauri::command]
 pub async fn sync_setup(state: State<'_, AppState>, args: SyncSetupArgs) -> Result<crate::sync::SyncStatus, String> {
     let m = sync_mgr(&state)?;
-    let settings = sync_settings(&args.server, &args.token, &args.vault_id, &args.device);
-    tauri::async_runtime::spawn_blocking(move || m.setup(settings, &args.passphrase))
-        .await
-        .map_err(|e| e.to_string())?
+    let login = if args.github { Some(crate::github::login().ok_or("Sign in with GitHub first.")?) } else { None };
+    let settings = texnotes_git::GitSettings {
+        url: repo_url(&args.url),
+        branch: args.branch.trim().to_string(),
+        token: login.as_ref().map_or_else(|| args.token.trim().to_string(), |l| l.access_token.clone()),
+        device: args.device.trim().to_string(),
+        github: login,
+    };
+    let st = tauri::async_runtime::spawn_blocking(move || m.setup(settings)).await.map_err(|e| e.to_string())??;
+    if args.github {
+        // Kept with the sync settings from now on.
+        crate::github::sign_out();
+    }
+    Ok(st)
 }
 
-#[derive(serde::Deserialize)]
+#[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct SyncVaultArgs {
-    server: String,
-    token: String,
-    vault_id: String,
+pub struct GithubApp {
+    available: bool,
+    install_url: String,
 }
 
-/// Whether the server has the vault named in the setup form (it is not
-/// created; see `SyncManager::vault_exists`).
+/// Whether this build can sign in with GitHub.
 #[tauri::command]
-pub async fn sync_vault_exists(state: State<'_, AppState>, args: SyncVaultArgs) -> Result<bool, String> {
-    let m = sync_mgr(&state)?;
-    let settings = sync_settings(&args.server, &args.token, &args.vault_id, "");
-    tauri::async_runtime::spawn_blocking(move || m.vault_exists(&settings))
-        .await
-        .map_err(|e| e.to_string())?
+pub fn github_available() -> GithubApp {
+    GithubApp { available: crate::github::github().is_some(), install_url: crate::github::install_url() }
+}
+
+/// Start signing in with GitHub: the code the user enters on GitHub.
+#[tauri::command]
+pub async fn github_sign_in_start() -> Result<crate::github::Started, String> {
+    tauri::async_runtime::spawn_blocking(crate::github::start).await.map_err(|e| e.to_string())?
+}
+
+/// Wait for the user to enter the code; then the repositories they let
+/// TeXnotes reach.
+#[tauri::command]
+pub async fn github_sign_in_wait(attempt: u64) -> Result<crate::github::SignedIn, String> {
+    tauri::async_runtime::spawn_blocking(move || crate::github::wait(attempt)).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub fn github_sign_in_cancel() {
+    crate::github::cancel();
+}
+
+#[tauri::command]
+pub async fn github_repositories() -> Result<crate::github::SignedIn, String> {
+    tauri::async_runtime::spawn_blocking(crate::github::repositories).await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -885,7 +915,7 @@ pub async fn sync_disconnect(state: State<'_, AppState>) -> Result<crate::sync::
 }
 
 #[tauri::command]
-pub async fn sync_history(state: State<'_, AppState>, path: String) -> Result<Vec<cairn_sync::protocol::HistoryEntry>, String> {
+pub async fn sync_history(state: State<'_, AppState>, path: String) -> Result<Vec<texnotes_git::HistoryEntry>, String> {
     let m = sync_mgr(&state)?;
     tauri::async_runtime::spawn_blocking(move || m.read(|e| e.history(&path))).await.map_err(|e| e.to_string())?
 }
@@ -897,19 +927,19 @@ pub struct RevisionText {
 }
 
 #[tauri::command]
-pub async fn sync_revision(state: State<'_, AppState>, seq: u64) -> Result<RevisionText, String> {
+pub async fn sync_revision(state: State<'_, AppState>, id: String, path: String) -> Result<RevisionText, String> {
     let m = sync_mgr(&state)?;
     tauri::async_runtime::spawn_blocking(move || {
-        m.read(|e| e.revision_content(seq)).map(|p| RevisionText { path: p.path, text: String::from_utf8_lossy(&p.data).into_owned() })
+        m.read(|e| e.revision(&id, &path)).map(|data| RevisionText { path, text: String::from_utf8_lossy(&data).into_owned() })
     })
     .await
     .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
-pub async fn sync_restore(app: AppHandle, state: State<'_, AppState>, path: String, seq: u64) -> Result<(), String> {
+pub async fn sync_restore(app: AppHandle, state: State<'_, AppState>, path: String, id: String) -> Result<(), String> {
     let m = sync_mgr(&state)?;
-    let changes = tauri::async_runtime::spawn_blocking(move || m.restore(&path, seq))
+    let changes = tauri::async_runtime::spawn_blocking(move || m.restore(&path, &id))
         .await
         .map_err(|e| e.to_string())??;
     emit(&app, &changes);
@@ -945,6 +975,14 @@ fn device_name_from(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn github_page_addresses_become_repository_addresses() {
+        assert_eq!(repo_url(" https://github.com/me/notes/ "), "https://github.com/me/notes");
+        assert_eq!(repo_url("https://github.com/me/notes/tree/main/Maths"), "https://github.com/me/notes");
+        assert_eq!(repo_url("https://github.com/me/notes.git"), "https://github.com/me/notes.git");
+        assert_eq!(repo_url("https://git.example.org/a/b/c.git"), "https://git.example.org/a/b/c.git");
+    }
     use std::path::Path;
 
     #[test]

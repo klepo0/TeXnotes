@@ -15,7 +15,7 @@ tauri-build = { version = "2.7", features = [] }
 
 [dependencies]
 cairn-core = { path = "../../crates/cairn-core", default-features = false }
-cairn-sync = { path = "../../crates/cairn-sync" }
+texnotes-git = { path = "../../crates/texnotes-git" }
 tauri = { version = "2.12", features = [] }
 tauri-plugin-dialog = "2.8"
 tauri-plugin-opener = "2.7"

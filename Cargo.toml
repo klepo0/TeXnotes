@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/cairn-core", "crates/cairn-sync", "crates/cairn-server", "crates/texnotes-mcp", "app/src-tauri"]
+members = ["crates/cairn-core", "crates/texnotes-git", "crates/texnotes-mcp", "app/src-tauri"]
 
 [workspace.package]
 version = "0.1.0"
@@ -18,16 +18,6 @@ log = "0.4"
 lto = "thin"
 codegen-units = 4
 
-# Key derivation and hashing are unusably slow without optimizations.
-[profile.dev.package.argon2]
-opt-level = 3
-[profile.dev.package.blake2]
-opt-level = 3
+# Hashing is unusably slow without optimizations.
 [profile.dev.package.blake3]
-opt-level = 3
-[profile.dev.package.chacha20poly1305]
-opt-level = 3
-[profile.dev.package.chacha20]
-opt-level = 3
-[profile.dev.package.poly1305]
 opt-level = 3

@@ -13,6 +13,7 @@ import type {
   NoteAliases,
   TagCount,
   SyncStatus,
+  GithubSignedIn,
   HistoryEntry,
   LinkKind,
   OutgoingLink,
@@ -23,6 +24,16 @@ import type {
 import type { PluginApproval } from "./plugins";
 import type { HeldNote, HeldRelease } from "./held";
 import { isAndroid } from "./platform";
+
+/** Sync setup: with an access token, or with the GitHub sign-in (`github`). */
+export interface SyncSetupArgs {
+  url: string;
+  token: string;
+  /** Empty: the repository's default branch. */
+  branch: string;
+  device: string;
+  github?: boolean;
+}
 
 /** Base64 of `bytes`, in pieces so a large file does not overflow the call stack. */
 function base64(bytes: Uint8Array): string {
@@ -124,17 +135,21 @@ export const backend = {
       headers: { "x-dir": encodeURIComponent(dir), "x-name": encodeURIComponent(name) },
     }),
   syncStatus: () => invoke<SyncStatus>("sync_status"),
-  syncSetup: (args: { server: string; token: string; vaultId: string; device: string; passphrase: string }) =>
-    invoke<SyncStatus>("sync_setup", { args }),
-  /** Whether the server has this vault; it is not created. */
-  syncVaultExists: (args: { server: string; token: string; vaultId: string }) =>
-    invoke<boolean>("sync_vault_exists", { args: { server: args.server, token: args.token, vaultId: args.vaultId } }),
+  /** Connect to a Git repository; an empty branch takes the repository's default. */
+  syncSetup: (args: SyncSetupArgs) => invoke<SyncStatus>("sync_setup", { args }),
+  githubAvailable: () => invoke<{ available: boolean; installUrl: string }>("github_available"),
+  /** Start Sign in with GitHub: the code to enter at `verificationUri`. */
+  githubSignInStart: () => invoke<{ attempt: number; userCode: string; verificationUri: string; expiresIn: number }>("github_sign_in_start"),
+  /** Resolves once the code of sign-in `attempt` was entered on GitHub. */
+  githubSignInWait: (attempt: number) => invoke<GithubSignedIn>("github_sign_in_wait", { attempt }),
+  githubSignInCancel: () => invoke<void>("github_sign_in_cancel"),
+  githubRepositories: () => invoke<GithubSignedIn>("github_repositories"),
   syncNow: () => invoke<SyncStatus>("sync_now"),
   syncCancel: () => invoke<void>("sync_cancel"),
   syncDisconnect: () => invoke<SyncStatus>("sync_disconnect"),
   syncHistory: (path: string) => invoke<HistoryEntry[]>("sync_history", { path }),
-  syncRevision: (seq: number) => invoke<{ path: string; text: string }>("sync_revision", { seq }),
-  syncRestore: (path: string, seq: number) => invoke<void>("sync_restore", { path, seq }),
+  syncRevision: (id: string, path: string) => invoke<{ path: string; text: string }>("sync_revision", { id, path }),
+  syncRestore: (path: string, id: string) => invoke<void>("sync_restore", { path, id }),
   defaultDeviceName: () => invoke<string>("default_device_name"),
   platform: () => invoke<string>("platform"),
   setWindowTitle: (title: string) => getCurrentWindow().setTitle(title),

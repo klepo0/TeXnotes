@@ -6,7 +6,7 @@ Cairn is a local-first Markdown notes app. A notebook is an ordinary folder of `
 
 ## Install
 
-Prebuilt Linux packages, a Windows installer, the Android APK and the sync server's Docker image are on the [releases page](https://github.com/lucas-pospor/cairn/releases). [Windows](windows.md) describes the installer and [Android](android.md) the APK. There is no macOS build. To build Cairn yourself, see [Building from source](building.md).
+Prebuilt Linux packages, a Windows installer and the Android APK are on the [releases page](https://github.com/lucas-pospor/cairn/releases). [Windows](windows.md) describes the installer and [Android](android.md) the APK. There is no macOS build. To build Cairn yourself, see [Building from source](building.md).
 
 ## Open a notebook
 
@@ -18,4 +18,4 @@ You can pass a notebook folder on the command line or set `CAIRN_VAULT`. Without
 
 - [Notebooks and files](notebooks-and-files.md) describes the file tree and how Cairn handles the files in a notebook.
 - [Editing](editing.md) and [Links and embeds](links-and-embeds.md) describe writing notes.
-- [Sync and the sync server](sync.md) describes how to sync a notebook between devices.
+- [Sync with Git and GitHub](sync.md) describes how to sync a notebook between devices.
