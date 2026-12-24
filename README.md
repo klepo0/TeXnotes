@@ -159,7 +159,7 @@ The Windows installers of Cairn are not signed yet. Once code signing through Si
 
 Cairn does not collect or send telemetry, analytics or crash reports, and it does not check for updates. It makes network connections in only two cases:
 
-- **Sync**, if you connect a Git repository. TeXnotes then talks to the repository address you entered, and only to it. What the repository holds is described under [What the repository can see](docs/manual/sync.md#what-the-repository-can-see).
+- **Sync**, if you connect a Git repository. TeXnotes then talks to the repository address you entered, and only to it, and, if you sign in with GitHub, to github.com and api.github.com for the sign-in and the list of repositories you let it use. What the repository holds is described under [What the repository can see](docs/manual/sync.md#what-the-repository-can-see).
 - **Remote images.** A note that links to an image by an `https://` address makes the window load that image from its host, which then sees your IP address and the request. Cairn loads no other remote content, and plugins have no network access.
 
 Cairn stores your notes, settings and plugin approvals only on your device and in the notebook folder you choose.

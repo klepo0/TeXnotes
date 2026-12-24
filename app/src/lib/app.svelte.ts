@@ -22,7 +22,7 @@ import { lineBreaksOf, textWithLineBreaks } from "./editor/lineBreaks";
 import { isMobile, isWindows, narrowQuery } from "./platform";
 import texmark from "./texmark/vendor/texmark.mjs";
 import { changes as heldChanges, wanted as heldWanted, wellFormed, TEXT_LIMIT, type Sent } from "./held";
-import type { SessionEndNews } from "./backend";
+import type { SessionEndNews, SyncSetupArgs } from "./backend";
 import { PluginHost } from "./plugins";
 import { coreCommands, type CoreHost } from "./corePlugins/core";
 import { CORE_PLUGINS } from "./corePlugins";
@@ -437,7 +437,7 @@ class App {
    * Set up sync with the details from Settings (see `syncSetup`): the
    * repository is asked first, so a wrong address or token sets nothing up.
    */
-  async setupSync(args: { url: string; token: string; branch: string; device: string }) {
+  async setupSync(args: SyncSetupArgs) {
     const id = ++this.syncSetupId;
     this.syncSetup = { id, busy: true, error: null, url: args.url, branch: args.branch, device: args.device };
     try {

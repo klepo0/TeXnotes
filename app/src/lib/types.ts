@@ -157,6 +157,8 @@ export interface SyncStatus {
   repo: string | null;
   branch: string | null;
   device: string | null;
+  /** The GitHub user, when signed in with GitHub. */
+  githubUser: string | null;
   lastSync: number | null;
   lastError: string | null;
   lastPulled: number;
@@ -164,6 +166,21 @@ export interface SyncStatus {
   conflicts: string[];
   /** Files the last successful sync left out, and why. */
   skipped: { path: string; reason: string }[];
+}
+
+export interface GithubRepository {
+  /** owner/name */
+  fullName: string;
+  url: string;
+  defaultBranch: string;
+  private: boolean;
+}
+
+export interface GithubSignedIn {
+  user: string;
+  repositories: GithubRepository[];
+  /** Where the user picks the repositories TeXnotes may reach. */
+  installUrl: string;
 }
 
 export interface HistoryEntry {

@@ -101,7 +101,7 @@ fn engine(tmp: &TempDir, name: &str, url: &str, token: &str) -> (std::path::Path
     let root = tmp.path().join(name);
     std::fs::create_dir_all(&root).unwrap();
     let vault = Arc::new(Vault::open(Arc::new(StdFs::new(&root, TrashMode::Vault).unwrap())).unwrap());
-    let settings = GitSettings { url: url.into(), branch: "main".into(), token: token.into(), device: name.into() };
+    let settings = GitSettings { url: url.into(), branch: "main".into(), token: token.into(), device: name.into(), github: None };
     (root, GitEngine::connect(vault, &tmp.path().join(format!("{name}-state")), settings, never()).unwrap())
 }
 
@@ -119,7 +119,7 @@ fn sync_over_http_with_a_token() {
     let url = format!("http://127.0.0.1:{port}/notes.git");
 
     // An empty repository has no default branch yet.
-    let s = |token: &str| GitSettings { url: url.clone(), branch: String::new(), token: token.into(), device: "x".into() };
+    let s = |token: &str| GitSettings { url: url.clone(), branch: String::new(), token: token.into(), device: "x".into(), github: None };
     assert_eq!(GitEngine::probe(&s(TOKEN), never()).unwrap(), None);
     assert!(matches!(GitEngine::probe(&s("wrong"), never()), Err(SyncError::Unauthorized)));
     let missing = GitSettings { url: format!("http://127.0.0.1:{port}/nothing.git"), ..s(TOKEN) };
@@ -152,7 +152,7 @@ fn cancel_stops_a_sync() {
     std::fs::write(root.join("n.md"), "x\n").unwrap();
     let vault = Arc::new(Vault::open(Arc::new(StdFs::new(&root, TrashMode::Vault).unwrap())).unwrap());
     // Nothing listens there; the cancel is seen before any request.
-    let settings = GitSettings { url: "http://127.0.0.1:9/x.git".into(), branch: "main".into(), token: String::new(), device: "d".into() };
+    let settings = GitSettings { url: "http://127.0.0.1:9/x.git".into(), branch: "main".into(), token: String::new(), device: "d".into(), github: None };
     let mut e = GitEngine::connect(vault, &tmp.path().join("state"), settings, Arc::new(|| true)).unwrap();
     assert!(matches!(e.sync(), Err(SyncError::Cancelled)));
 }

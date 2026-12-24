@@ -819,6 +819,9 @@ pub struct SyncSetupArgs {
     /// Empty: the repository's default branch.
     branch: String,
     device: String,
+    /// Use the GitHub sign-in (see `github_sign_in_wait`) instead of `token`.
+    #[serde(default)]
+    github: bool,
 }
 
 /// The repository address as Git wants it: no spaces, no trailing slash,
@@ -838,15 +841,56 @@ fn repo_url(url: &str) -> String {
 #[tauri::command]
 pub async fn sync_setup(state: State<'_, AppState>, args: SyncSetupArgs) -> Result<crate::sync::SyncStatus, String> {
     let m = sync_mgr(&state)?;
+    let login = if args.github { Some(crate::github::login().ok_or("Sign in with GitHub first.")?) } else { None };
     let settings = texnotes_git::GitSettings {
         url: repo_url(&args.url),
         branch: args.branch.trim().to_string(),
-        token: args.token.trim().to_string(),
+        token: login.as_ref().map_or_else(|| args.token.trim().to_string(), |l| l.access_token.clone()),
         device: args.device.trim().to_string(),
+        github: login,
     };
-    tauri::async_runtime::spawn_blocking(move || m.setup(settings))
-        .await
-        .map_err(|e| e.to_string())?
+    let st = tauri::async_runtime::spawn_blocking(move || m.setup(settings)).await.map_err(|e| e.to_string())??;
+    if args.github {
+        // Kept with the sync settings from now on.
+        crate::github::sign_out();
+    }
+    Ok(st)
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GithubApp {
+    available: bool,
+    install_url: String,
+}
+
+/// Whether this build can sign in with GitHub.
+#[tauri::command]
+pub fn github_available() -> GithubApp {
+    GithubApp { available: crate::github::github().is_some(), install_url: crate::github::install_url() }
+}
+
+/// Start signing in with GitHub: the code the user enters on GitHub.
+#[tauri::command]
+pub async fn github_sign_in_start() -> Result<texnotes_git::github::DeviceCode, String> {
+    tauri::async_runtime::spawn_blocking(crate::github::start).await.map_err(|e| e.to_string())?
+}
+
+/// Wait for the user to enter the code; then the repositories they let
+/// TeXnotes reach.
+#[tauri::command]
+pub async fn github_sign_in_wait() -> Result<crate::github::SignedIn, String> {
+    tauri::async_runtime::spawn_blocking(crate::github::wait).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub fn github_sign_in_cancel() {
+    crate::github::cancel();
+}
+
+#[tauri::command]
+pub async fn github_repositories() -> Result<crate::github::SignedIn, String> {
+    tauri::async_runtime::spawn_blocking(crate::github::repositories).await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]

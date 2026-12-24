@@ -22,6 +22,7 @@
 //! the repository (`.gitignore`, `.github/`) are kept there as they are.
 
 pub mod engine;
+pub mod github;
 mod http;
 mod merge;
 
@@ -54,6 +55,11 @@ pub enum SyncError {
     VaultEmpty,
     #[error("someone else kept sending changes to the repository at the same time, so this device's changes were not sent yet; the next sync tries again")]
     Busy,
+    #[error("GitHub sign-in failed: {0}")]
+    SignIn(String),
+    /// The GitHub sign-in ran out (refresh token expired or revoked).
+    #[error("the GitHub sign-in has run out. Sign in with GitHub again in Settings")]
+    SignedOut,
     #[error("local error: {0}")]
     Local(String),
     #[error("sync is not set up for this notebook")]

@@ -46,6 +46,10 @@ pub struct GitSettings {
     /// This device's name: the author of its commits and the name in its
     /// conflict copies.
     pub device: String,
+    /// Set when signed in with GitHub: `token` is then this login's access
+    /// token, refreshed before it runs out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub github: Option<crate::github::Login>,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -256,6 +260,7 @@ impl GitEngine {
     pub fn sync(&mut self) -> Result<SyncReport, SyncError> {
         let mut report = SyncReport::default();
         self.changes.clear();
+        self.refresh_login()?;
         let r = self.run(&mut report);
         // What was learnt about the files is kept, also after a failure.
         let saved = self.save_state();
@@ -498,6 +503,19 @@ impl GitEngine {
         let tree = self.repo.find_tree(self.write_tree(t)?)?;
         let sig = Signature::now(self.device(), "texnotes@localhost")?;
         Ok(self.repo.commit(None, &sig, &sig, msg, &tree, parents)?)
+    }
+
+    /// A new access token if the GitHub sign-in's runs out soon.
+    fn refresh_login(&mut self) -> Result<(), SyncError> {
+        let Some(login) = &self.settings.github else { return Ok(()) };
+        if !login.expiring(crate::github::unix_now()) {
+            return Ok(());
+        }
+        self.check_cancel()?;
+        let fresh = login.github().refresh(login)?;
+        self.settings.token = fresh.access_token.clone();
+        self.settings.github = Some(fresh);
+        write_json(&self.dir.join("config.json"), &self.settings)
     }
 
     fn context(&self) -> Arc<Context> {

@@ -13,6 +13,7 @@ import type {
   NoteAliases,
   TagCount,
   SyncStatus,
+  GithubSignedIn,
   HistoryEntry,
   LinkKind,
   OutgoingLink,
@@ -23,6 +24,16 @@ import type {
 import type { PluginApproval } from "./plugins";
 import type { HeldNote, HeldRelease } from "./held";
 import { isAndroid } from "./platform";
+
+/** Sync setup: with an access token, or with the GitHub sign-in (`github`). */
+export interface SyncSetupArgs {
+  url: string;
+  token: string;
+  /** Empty: the repository's default branch. */
+  branch: string;
+  device: string;
+  github?: boolean;
+}
 
 /** Base64 of `bytes`, in pieces so a large file does not overflow the call stack. */
 function base64(bytes: Uint8Array): string {
@@ -125,7 +136,14 @@ export const backend = {
     }),
   syncStatus: () => invoke<SyncStatus>("sync_status"),
   /** Connect to a Git repository; an empty branch takes the repository's default. */
-  syncSetup: (args: { url: string; token: string; branch: string; device: string }) => invoke<SyncStatus>("sync_setup", { args }),
+  syncSetup: (args: SyncSetupArgs) => invoke<SyncStatus>("sync_setup", { args }),
+  githubAvailable: () => invoke<{ available: boolean; installUrl: string }>("github_available"),
+  /** Start Sign in with GitHub: the code to enter at `verificationUri`. */
+  githubSignInStart: () => invoke<{ userCode: string; verificationUri: string; expiresIn: number }>("github_sign_in_start"),
+  /** Resolves once the code was entered on GitHub. */
+  githubSignInWait: () => invoke<GithubSignedIn>("github_sign_in_wait"),
+  githubSignInCancel: () => invoke<void>("github_sign_in_cancel"),
+  githubRepositories: () => invoke<GithubSignedIn>("github_repositories"),
   syncNow: () => invoke<SyncStatus>("sync_now"),
   syncCancel: () => invoke<void>("sync_cancel"),
   syncDisconnect: () => invoke<SyncStatus>("sync_disconnect"),

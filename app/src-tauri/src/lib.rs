@@ -3,6 +3,7 @@
 
 mod commands;
 mod config;
+mod github;
 #[cfg(any(windows, test))]
 mod held;
 mod protocol;
@@ -222,6 +223,11 @@ pub fn run() {
             commands::reveal_in_file_manager,
             commands::sync_status,
             commands::sync_setup,
+            commands::github_available,
+            commands::github_sign_in_start,
+            commands::github_sign_in_wait,
+            commands::github_sign_in_cancel,
+            commands::github_repositories,
             commands::sync_now,
             commands::sync_cancel,
             commands::sync_disconnect,

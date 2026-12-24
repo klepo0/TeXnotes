@@ -33,6 +33,8 @@ pub struct SyncStatus {
     pub repo: Option<String>,
     pub branch: Option<String>,
     pub device: Option<String>,
+    /// The GitHub user, when signed in with GitHub.
+    pub github_user: Option<String>,
     /// Unix milliseconds.
     pub last_sync: Option<i64>,
     pub last_error: Option<String>,
@@ -430,4 +432,5 @@ fn fill_settings(st: &mut SyncStatus, s: &GitSettings) {
     st.repo = Some(s.url.clone());
     st.branch = Some(s.branch.clone());
     st.device = Some(s.device.clone());
+    st.github_user = s.github.as_ref().map(|l| l.user.clone());
 }

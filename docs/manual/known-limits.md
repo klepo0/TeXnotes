@@ -27,7 +27,7 @@ These limits hold in version 1.5.0. The FINDING numbers in parentheses name the 
 - Git does not record renames, so a note renamed on one device and edited on another before both sync ends up twice: under the new name with the old text, and under the old name with the edit. Nothing is lost. A note's version history starts again under a new name.
 - Each sync that finds changes is one commit, so a notebook edited all day collects many small commits. They are not squashed.
 - Files over 100 MB do not sync, because GitHub refuses them. TeXnotes does not use Git LFS.
-- Only HTTPS remotes with an access token work. SSH remotes (`git@github.com:…`) and signing in through the browser (OAuth) are not supported yet.
+- Only HTTPS remotes work, with Sign in with GitHub or an access token. SSH remotes (`git@github.com:…`) are not supported yet.
 - TeXnotes takes only certificates from the public certificate authorities built into it, so a Git server with a self-signed certificate, or behind a proxy that replaces certificates, cannot be reached.
 - A file and a folder with the same name on two devices (for example a note `Ideas` without an extension and a folder `Ideas/`) cannot be merged: sync stops with a Git error until one side renames.
 - Sync does not copy files or folders whose names start with a dot, such as the `.cairn/` folder (settings, CSS snippets, plugins and the font file), and it does not copy empty folders. Moving a note into such a folder, for example `.archive/`, works like deleting it on your other devices: it goes to their trash.

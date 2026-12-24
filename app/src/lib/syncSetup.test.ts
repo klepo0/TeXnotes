@@ -12,8 +12,8 @@ let release: (() => void) | null = null;
 
 vi.mock("./backend", () => ({
   backend: {
-    syncSetup: async (a: { url: string; branch: string }) => {
-      calls.push(`setup ${a.url} ${a.branch || "(default)"}`);
+    syncSetup: async (a: { url: string; branch: string; github?: boolean }) => {
+      calls.push(`setup ${a.url} ${a.branch || "(default)"}${a.github ? " github" : ""}`);
       await new Promise<void>((r) => (release = r));
       if (fail) throw fail;
       return { root: "", configured: true, state: "idle", repo: a.url, branch: a.branch || "main", conflicts: [], skipped: [] };
@@ -63,5 +63,13 @@ describe("sync setup with a Git repository", () => {
     await run;
     expect(calls).toEqual(["setup https://github.com/me/notes (default)", "cancel"]);
     expect(app.syncSetup).toBeNull();
+  });
+
+  it("hands a GitHub sign-in on", async () => {
+    const run = app.setupSync({ url: "https://github.com/me/notes", token: "", branch: "", device: "phone", github: true });
+    await tick();
+    release!();
+    await run;
+    expect(calls).toEqual(["setup https://github.com/me/notes (default) github"]);
   });
 });

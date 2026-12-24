@@ -28,7 +28,7 @@ fn device(tmp: &TempDir, name: &str, url: &str) -> Device {
     let root = tmp.path().join(name);
     std::fs::create_dir_all(&root).unwrap();
     let vault = Arc::new(Vault::open(Arc::new(StdFs::new(&root, TrashMode::Vault).unwrap())).unwrap());
-    let settings = GitSettings { url: url.into(), branch: "main".into(), token: String::new(), device: name.into() };
+    let settings = GitSettings { url: url.into(), branch: "main".into(), token: String::new(), device: name.into(), github: None };
     let engine = GitEngine::connect(vault.clone(), &tmp.path().join(format!("{name}-state")), settings, never()).unwrap();
     Device { root, vault, engine }
 }
