@@ -330,3 +330,37 @@ fn a_client_with_only_url_questions_gets_no_changes() {
     let out = run(&mut srv, &[form, json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})]);
     assert!(tools(&out).contains(&"edit_note".to_string()));
 }
+
+#[cfg(unix)]
+#[test]
+fn links_out_of_the_notebook_are_not_followed() {
+    let nb = notebook();
+    let outside = tempfile::tempdir().unwrap();
+    std::fs::write(outside.path().join("secret.md"), "::: theorem {#thm:secret}\nPrivate words.\n:::\n").unwrap();
+    std::fs::create_dir(outside.path().join("dir")).unwrap();
+    std::os::unix::fs::symlink(outside.path().join("secret.md"), nb.path().join("Alias.md")).unwrap();
+    std::os::unix::fs::symlink(outside.path().join("dir"), nb.path().join("Elsewhere")).unwrap();
+    let data = tempfile::tempdir().unwrap();
+    let mut srv = server(nb.path(), data.path(), true);
+    let alias = hash_of(&nb.path().join("Alias.md"));
+    let out = run(
+        &mut srv,
+        &[
+            init(true),
+            call(1, "read_note", json!({"path": "Alias.md"})),
+            call(2, "search_notes", json!({"query": "private"})),
+            call(3, "find_label", json!({"key": "thm:secret"})),
+            call(4, "list_notes", json!({})),
+            call(5, "edit_note", json!({"path": "Alias.md", "old_text": "Private", "new_text": "Public", "expected_hash": alias})),
+            call(6, "create_note", json!({"path": "Elsewhere/New.tmd", "content": "x"})),
+        ],
+    );
+    assert!(is_error(by_id(&out, 1)));
+    assert!(!text(by_id(&out, 2)).contains("Alias"));
+    assert!(text(by_id(&out, 3)).starts_with("No label"));
+    assert!(!text(by_id(&out, 4)).contains("Alias"));
+    assert!(is_error(by_id(&out, 5)) && is_error(by_id(&out, 6)));
+    assert!(!out.iter().any(|m| m["method"] == "elicitation/create"));
+    assert!(std::fs::read_to_string(outside.path().join("secret.md")).unwrap().contains("Private"));
+    assert!(!outside.path().join("dir/New.tmd").exists());
+}

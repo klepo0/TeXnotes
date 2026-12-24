@@ -105,7 +105,11 @@ static BEGIN: LazyLock<Regex> =
 static ANY_BEGIN: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\\begin\{([A-Za-z]+)\*?\}").unwrap());
 static CLASS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?:^|\s)\.([A-Za-z]+\*?)").unwrap());
 static ID: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"(?:^|\s)#([^\s}]+)").unwrap());
-static LABEL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\\label\s*\{([^}]+)\}|\{#([^\s}]+)").unwrap());
+/// `\label{key}`, or `#key` in an attribute block such as `{#key}` or
+/// `{.theorem #key}`.
+static LABEL: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"\\label\s*\{([^}]+)\}|\{(?:[.#][^\s{}]+\s+|[\w-]+=[^\s{}]*\s+)*#([^\s{}]+)(?:\s+[^{}]*)?\}").unwrap()
+});
 static LONE_LABEL: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*\\label\s*\{([^}]+)\}\s*$").unwrap());
 static REF_CMD: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"\\(?:[cC]ref|ref|eqref|autoref|pageref|[cC]refrange|labelcref|nameref)\*?\s*\{([^}]*)\}").unwrap()
@@ -155,13 +159,15 @@ fn opening(text: &str) -> Option<Opening> {
     None
 }
 
-/// `line` without a TeXmark `%` comment (an unescaped `%` to the end).
+/// `line` without a TeXmark `%` comment (an unescaped `%` to the end). A
+/// `%` right after a digit is text ("50%"), as in the app's renderer.
 fn strip_comment(line: &str) -> &str {
     let b = line.as_bytes();
     let mut i = 0;
     while i < b.len() {
         match b[i] {
             b'\\' => i += 2,
+            b'%' if i > 0 && b[i - 1].is_ascii_digit() => i += 1,
             b'%' => return &line[..i],
             _ => i += 1,
         }
@@ -374,18 +380,24 @@ pub fn bib_entries(bib: &str) -> Vec<BibEntry> {
             continue;
         }
         let m = c.get(0).unwrap();
-        // To the brace that closes the entry.
-        let mut depth = 0i32;
+        // To the delimiter that closes the entry: the one it opened with,
+        // outside braces. Parentheses in a `{…}` entry, such as $[0,1)$ in a
+        // title, are text.
+        let open_at = m.start() + bib[m.start()..].find(['{', '(']).unwrap_or(0);
+        let paren = bib[open_at..].starts_with('(');
+        let mut braces = 0i32;
         let mut end = bib.len();
-        for (j, ch) in bib[m.start()..].char_indices() {
+        for (j, ch) in bib[open_at + 1..].char_indices() {
             match ch {
-                '{' | '(' => depth += 1,
-                '}' | ')' => {
-                    depth -= 1;
-                    if depth == 0 {
-                        end = m.start() + j + 1;
-                        break;
-                    }
+                '{' => braces += 1,
+                '}' if !paren && braces == 0 => {
+                    end = open_at + 1 + j + 1;
+                    break;
+                }
+                '}' => braces -= 1,
+                ')' if paren && braces == 0 => {
+                    end = open_at + 1 + j + 1;
+                    break;
                 }
                 _ => {}
             }
@@ -435,10 +447,24 @@ mod tests {
 
     #[test]
     fn percent_is_text_in_markdown_notes() {
-        let s = scan("50% of @thm:a\n", false);
-        assert_eq!(s.refs.len(), 1);
-        assert!(scan("50% of @thm:a\n", true).refs.is_empty());
-        assert!(scan("100\\% of @thm:a\n", true).refs.len() == 1);
+        assert_eq!(scan("ok % @thm:a\n", false).refs.len(), 1);
+        assert!(scan("ok % @thm:a\n", true).refs.is_empty());
+        assert_eq!(scan("100\\% of @thm:a\n", true).refs.len(), 1);
+        // A % after a digit is text in .tmd notes too, as the app draws it.
+        let s = scan("50% of cases follow @thm:main and [@evans]. % not @thm:b\n", true);
+        assert_eq!(s.refs.iter().map(|m| m.key.as_str()).collect::<Vec<_>>(), vec!["thm:main"]);
+        assert_eq!(s.cites.len(), 1);
+    }
+
+    #[test]
+    fn labels_anywhere_in_attribute_blocks() {
+        let s = scan("::: {.theorem #main}\nA.\n:::\n\n# Intro {.unnumbered #sec:intro}\n\nBy @main.\n", true);
+        assert_eq!(s.results[0].label.as_deref(), Some("main"));
+        let labels: Vec<_> = s.labels.iter().map(|l| (l.key.as_str(), l.of.as_str())).collect();
+        assert_eq!(labels, vec![("main", "theorem"), ("sec:intro", "section")]);
+        assert_eq!(s.refs.iter().map(|m| m.key.as_str()).collect::<Vec<_>>(), vec!["main"]);
+        // Braces in maths are not attribute blocks.
+        assert!(scan("$\\{x : x > 0\\}$ and ${#}$\n", true).labels.is_empty());
     }
 
     #[test]
@@ -463,5 +489,10 @@ mod tests {
         let e = bib_entries(bib);
         assert_eq!(e.iter().map(|e| (e.key.as_str(), e.line)).collect::<Vec<_>>(), vec![("evans", 2), ("lieb", 6)]);
         assert!(e[0].text.ends_with("2010\n}"));
+        // Intervals in fields don't end the entry, either way round.
+        let e = bib_entries("@article{a, title={On $[0,1)$}, year={2026}}\n@article{b, title={On $(0,1]$}, year={2025}}\n@misc(c, note={x})\n");
+        assert_eq!(e[0].text, "@article{a, title={On $[0,1)$}, year={2026}}");
+        assert_eq!(e[1].text, "@article{b, title={On $(0,1]$}, year={2025}}");
+        assert_eq!(e[2].text, "@misc(c, note={x})");
     }
 }

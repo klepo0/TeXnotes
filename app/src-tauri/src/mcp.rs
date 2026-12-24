@@ -25,7 +25,12 @@ pub fn mcp_setup(state: State<'_, AppState>) -> Result<String, CoreError> {
     let vault = state.vault.read().clone().ok_or_else(|| CoreError::NotFound("no notebook is open".into()))?;
     let root = std::path::PathBuf::from(vault.fs().describe());
     let root = dunce::canonicalize(&root).unwrap_or(root);
-    let exe = std::env::current_exe().map_err(|e| CoreError::Io(e.to_string()))?;
+    // An AppImage runs from a mount that goes when the app closes: name the
+    // .AppImage file itself, which its runtime gives in APPIMAGE.
+    let exe = match std::env::var_os("APPIMAGE").filter(|p| !p.is_empty()) {
+        Some(p) => std::path::PathBuf::from(p),
+        None => std::env::current_exe().map_err(|e| CoreError::Io(e.to_string()))?,
+    };
     let exe = dunce::canonicalize(&exe).unwrap_or(exe);
     let name = root.file_name().and_then(|n| n.to_str()).unwrap_or("notebook");
     // A key per notebook, so several can be added side by side.

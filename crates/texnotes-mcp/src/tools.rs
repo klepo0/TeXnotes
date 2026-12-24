@@ -219,6 +219,14 @@ fn err(e: CoreError) -> String {
     }
 }
 
+/// The file `path` is really in the notebook: no symlink on the way leads
+/// out of it, into a hidden folder, or from a note to something else. The
+/// app follows the links people make; the server gives an AI app only what
+/// is in the notebook.
+fn inside(v: &Vault, path: &str) -> bool {
+    v.check_in_vault(path).is_ok()
+}
+
 /// The note a tool's `path` names: an exact note path, or a name resolved
 /// like a wikilink.
 fn note_path(v: &Vault, p: &str) -> Result<String, String> {
@@ -228,12 +236,12 @@ fn note_path(v: &Vault, p: &str) -> Result<String, String> {
             return Err(format!("not found: {p}"));
         }
         if vpath::is_markdown(&norm) && v.index().note(&norm).is_some() {
-            return Ok(norm);
+            return if inside(v, &norm) { Ok(norm) } else { Err(format!("{norm} leads outside the notebook")) };
         }
     }
     let target = p.strip_suffix(".tmd").or_else(|| p.strip_suffix(".md")).unwrap_or(p);
     match v.resolve(target, "") {
-        Some(r) if vpath::is_markdown(&r) => Ok(r),
+        Some(r) if vpath::is_markdown(&r) && inside(v, &r) => Ok(r),
         _ => Err(format!("no note \"{p}\" in the notebook: list_notes or search_notes finds the path")),
     }
 }
@@ -246,6 +254,8 @@ fn notes(v: &Vault) -> Vec<(String, String)> {
         .filter(|e| e.kind == EntryKind::File && vpath::is_markdown(&e.path))
         .filter_map(|e| idx.note(&e.path).map(|r| (e.path.clone(), r.content.clone())))
         .collect();
+    drop(idx);
+    out.retain(|(p, _)| inside(v, p));
     out.sort();
     out
 }
@@ -261,6 +271,7 @@ fn bibs(v: &Vault) -> Vec<(String, Vec<scan::BibEntry>)> {
         .into_iter()
         .filter(|e| e.kind == EntryKind::File && vpath::extension(&e.path).as_deref() == Some("bib") && !vpath::is_hidden(&e.path))
         .map(|e| e.path)
+        .filter(|p| inside(v, p))
         .collect();
     paths
         .into_iter()
@@ -322,7 +333,8 @@ const NO_ASKING: &str = "Nothing was changed: this AI app cannot show the server
 fn read(v: &Vault, opts: &Options, name: &str, args: &Value) -> Out {
     match name {
         "notebook_overview" => {
-            let entries = v.entries();
+            let mut entries = v.entries();
+            entries.retain(|e| inside(v, &e.path));
             let notes = entries.iter().filter(|e| e.kind == EntryKind::File && vpath::is_markdown(&e.path)).count();
             let tmd = entries.iter().filter(|e| e.kind == EntryKind::File && vpath::is_texmark(&e.path)).count();
             let folders: Vec<&str> =
@@ -347,6 +359,7 @@ fn read(v: &Vault, opts: &Options, name: &str, args: &Value) -> Out {
                 .into_iter()
                 .filter(|e| e.kind == EntryKind::File && vpath::is_markdown(&e.path))
                 .filter(|e| folder.as_deref().is_none_or(|f| vpath::is_inside(&e.path, f)))
+                .filter(|e| inside(v, &e.path))
                 .collect();
             all.sort_by(|a, b| a.path.cmp(&b.path));
             let total = all.len();
@@ -360,9 +373,12 @@ fn read(v: &Vault, opts: &Options, name: &str, args: &Value) -> Out {
         }
         "search_notes" => {
             let q = req(args, "query")?;
-            let hits = v.search(q, num(args, "limit", 20).max(1));
+            let limit = num(args, "limit", 20).max(1);
+            let hits = v.search(q, limit.saturating_mul(4).max(100));
             let out: Vec<Value> = hits
                 .into_iter()
+                .filter(|h| inside(v, &h.path))
+                .take(limit)
                 .map(|h| {
                     let lines: Vec<Value> = h
                         .snippets
@@ -402,11 +418,15 @@ fn read(v: &Vault, opts: &Options, name: &str, args: &Value) -> Out {
             let out: Vec<Value> = v
                 .outgoing(&path)
                 .into_iter()
-                .map(|l| json!({"target": l.target, "note": l.resolved, "line": l.line + 1, "embed": l.embed}))
+                .map(|l| {
+                    let note = l.resolved.filter(|r| inside(v, r));
+                    json!({"target": l.target, "note": note, "line": l.line + 1, "embed": l.embed})
+                })
                 .collect();
             let back: Vec<Value> = v
                 .backlinks(&path)
                 .into_iter()
+                .filter(|b| inside(v, &b.source))
                 .map(|b| json!({"from": b.source, "lines": b.items.into_iter().map(|i| json!({"line": i.line + 1, "text": i.context})).collect::<Vec<_>>()}))
                 .collect();
             Ok(pretty(&json!({"path": path, "headings": headings, "linksTo": out, "linkedFrom": back})))
@@ -569,6 +589,9 @@ fn plan_change(v: &Vault, name: &str, args: &Value) -> Result<Plan, String> {
             if v.index().entry(&path).is_some() {
                 return Err(format!("{path} already exists: edit_note or replace_note changes it"));
             }
+            if !inside(v, &path) {
+                return Err(format!("{path} leads outside the notebook"));
+            }
             let content = req(args, "content")?.to_string();
             Ok(Plan {
                 question: format!("Let the AI app create the note \"{path}\" in your notebook?\n\n{}", preview(&content)),
@@ -649,10 +672,16 @@ fn apply(v: &Vault, opts: &Options, plan: Plan) -> Out {
     let ledger = opts.data_dir.join(texmark_out::LEDGER_FILE);
     match plan.change {
         Change::Create { path, content } => {
+            if !inside(v, &path) {
+                return Err(format!("{path} leads outside the notebook"));
+            }
             let r = v.create_note(&path, &content).map_err(err)?;
             Ok(format!("Created {path}.\nhash: {}", r.hash))
         }
         Change::Write { path, content, hash } => {
+            if !inside(v, &path) {
+                return Err(format!("{path} leads outside the notebook"));
+            }
             let r = v.write_note(&path, &content, Some(&hash)).map_err(err)?;
             Ok(format!("Saved {path}.\nhash: {}", r.hash))
         }
