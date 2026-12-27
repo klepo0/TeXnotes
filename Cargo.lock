@@ -420,7 +420,7 @@ dependencies = [
 
 [[package]]
 name = "cairn"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.22.1",
  "cairn-core",
@@ -446,7 +446,7 @@ dependencies = [
 
 [[package]]
 name = "cairn-core"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "blake3",
  "dunce",
@@ -4214,7 +4214,7 @@ dependencies = [
 
 [[package]]
 name = "texnotes-git"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "base64 0.22.1",
  "cairn-core",
@@ -4231,7 +4231,7 @@ dependencies = [
 
 [[package]]
 name = "texnotes-mcp"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "cairn-core",
  "dirs 6.0.0",
