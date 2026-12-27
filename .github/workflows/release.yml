@@ -55,9 +55,10 @@ on:
 permissions:
   contents: read
 
-# One run per tag at a time; a second run waits for the first.
+# One run at a time, whatever its tag: runs that raise the version and runs
+# for a tag can write to the same release. A second run waits for the first.
 concurrency:
-  group: release-${{ inputs.tag || github.ref_name }}
+  group: release
   cancel-in-progress: false
 
 env:
@@ -86,6 +87,8 @@ jobs:
         env:
           BUMP: ${{ inputs.bump }}
           GIVEN: ${{ inputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           EVENT: ${{ github.event_name }}
         run: |
           if [ "$EVENT" = push ]; then
@@ -97,6 +100,11 @@ jobs:
             v=$(python3 scripts/bump-version.py "$BUMP")
             if git ls-remote --exit-code --tags origin "refs/tags/v$v" > /dev/null; then
               echo "::error::Tag v$v already exists"; exit 1
+            fi
+            # A draft for it too: finish or delete that one first (run with
+            # its tag to finish it).
+            if gh release view "v$v" > /dev/null 2>&1; then
+              echo "::error::A release v$v already exists (perhaps a draft): run with tag v$v, or delete it"; exit 1
             fi
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
