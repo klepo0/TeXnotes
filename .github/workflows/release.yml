@@ -6,13 +6,21 @@ name: Release files
 #   - the signed universal APK, only when the repository variable
 #     ANDROID_RELEASE is "true" (see below).
 #
-# It runs when a v* tag is pushed, and by hand (Actions, then Release files,
-# then Run workflow) for a tag given. Run by hand for a tag that does not exist
-# yet, it builds the branch it is run on and the release makes the tag there.
+# Usual way: Actions, then Release files, then Run workflow on main, and pick
+# patch, minor or major (0.1.0 becomes 0.1.1, 0.2.0 or 1.0.0). The workflow
+# raises the version (scripts/bump-version.py), pushes a "Release vX.Y.Z"
+# commit to main, builds that commit, and publishes release vX.Y.Z, which
+# makes the tag. If a build fails, use "Re-run failed jobs": it keeps the same
+# version. A new run raises the version again.
+#
+# To rebuild a release that exists, or to finish one whose run failed, run it
+# with "tag" set (such as v0.1.0): then the version is not raised. A pushed
+# v* tag also runs it, for a version already in the code.
+#
 # The workflow makes the release as a draft if there is none, attaches the
 # files, and publishes it at the end when "publish" is ticked (on a tag push
 # it publishes a draft it made itself). Desktop files built elsewhere can be
-# added to the draft before the builds end; run the workflow again by hand
+# added to the draft before the builds end; run the workflow again with "tag"
 # after adding files later, so that SHA256SUMS covers them.
 #
 # The APK job needs the repository variable ANDROID_RELEASE set to "true" and
@@ -30,9 +38,15 @@ on:
     tags: ["v*"]
   workflow_dispatch:
     inputs:
+      bump:
+        description: Which part of the version to raise (0.1.0 -> patch 0.1.1, minor 0.2.0, major 1.0.0)
+        type: choice
+        options: [patch, minor, major]
+        default: patch
       tag:
-        description: Tag to build, such as v0.1.0
-        required: true
+        description: Leave empty for a new release. To rebuild an existing one, its tag, such as v0.1.0 (the version is then not raised)
+        required: false
+        default: ""
       publish:
         description: Publish the release once its files are attached
         type: boolean
@@ -48,7 +62,6 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
-  TAG: ${{ inputs.tag || github.ref_name }}
   # SHA-256 of the signing certificate, as docs/manual/android.md gives it.
   CERT_SHA256: 1d10fedcb9a25563daa059ad793064153da87f92c40c49a898f200af09b9828c
 
@@ -62,7 +75,39 @@ jobs:
       contents: write
     outputs:
       sha: ${{ steps.pick.outputs.sha }}
+      tag: ${{ steps.bump.outputs.tag }}
     steps:
+      - uses: actions/checkout@v7
+
+      # Run by hand without a tag: raise the version and push the release
+      # commit to main. Otherwise the tag given or pushed.
+      - name: Raise the version, or take the tag
+        id: bump
+        env:
+          BUMP: ${{ inputs.bump }}
+          GIVEN: ${{ inputs.tag }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" = push ]; then
+            echo "tag=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+          elif [ -n "$GIVEN" ]; then
+            echo "tag=$GIVEN" >> "$GITHUB_OUTPUT"
+          else
+            [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::Run the workflow from main to raise the version (it ran from $GITHUB_REF_NAME)"; exit 1; }
+            v=$(python3 scripts/bump-version.py "$BUMP")
+            if git ls-remote --exit-code --tags origin "refs/tags/v$v" > /dev/null; then
+              echo "::error::Tag v$v already exists"; exit 1
+            fi
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -qam "Release v$v"
+            # Fails if main moved meanwhile; nothing is built then: run again.
+            git push origin HEAD:main
+            echo "Raised the version to $v"
+            echo "tag=v$v" >> "$GITHUB_OUTPUT"
+            echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          fi
+
       # The tag's commit if the tag exists; else the target of a draft release
       # already made for it; else the commit this run was started on.
       - name: Pick the commit
@@ -70,9 +115,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          TAG: ${{ steps.bump.outputs.tag }}
+          BUMPED: ${{ steps.bump.outputs.sha }}
         run: |
           case "$TAG" in v[0-9]*) ;; *) echo "The tag must look like v0.1.0, not $TAG"; exit 1;; esac
-          if sha=$(gh api "repos/$GH_REPO/commits/refs/tags/$TAG" --jq .sha 2>/dev/null); then
+          if [ -n "$BUMPED" ]; then
+            sha="$BUMPED"
+            echo "Building the release commit $sha"
+          elif sha=$(gh api "repos/$GH_REPO/commits/refs/tags/$TAG" --jq .sha 2>/dev/null); then
             echo "Building tag $TAG at $sha"
           elif target=$(gh release view "$TAG" --json targetCommitish --jq .targetCommitish 2>/dev/null); then
             sha=$(gh api "repos/$GH_REPO/commits/$target" --jq .sha)
@@ -88,6 +138,8 @@ jobs:
           ref: ${{ steps.pick.outputs.sha }}
 
       - name: Check that the tag names the version in the code
+        env:
+          TAG: ${{ steps.bump.outputs.tag }}
         run: |
           v="${TAG#v}"
           grep -qx "version = \"$v\"" Cargo.toml || { echo "Cargo.toml is not at version $v"; exit 1; }
@@ -102,9 +154,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           SHA: ${{ steps.pick.outputs.sha }}
+          TAG: ${{ steps.bump.outputs.tag }}
         run: |
           if ! gh release view "$TAG" > /dev/null 2>&1; then
-            gh release create "$TAG" --draft --target "$SHA" --title "TeXnotes ${TAG#v}" --notes "Windows installer: download TeXnotes_${TAG#v}_x64-setup.exe below. It is not signed, so Windows SmartScreen warns about it: choose More info, then Run anyway. See docs/manual/windows.md and docs/RELEASE_NOTES.md.
+            gh release create "$TAG" --draft --target "$SHA" --title "TeXnotes ${TAG#v}" --generate-notes --notes "Windows installer: download TeXnotes_${TAG#v}_x64-setup.exe below. It is not signed, so Windows SmartScreen warns about it: choose More info, then Run anyway. See docs/manual/windows.md and docs/RELEASE_NOTES.md.
 
           <!-- made by the Release files workflow -->"
           elif [ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" = true ] \
@@ -117,6 +170,8 @@ jobs:
   windows:
     needs: prepare
     runs-on: windows-2025
+    env:
+      TAG: ${{ needs.prepare.outputs.tag }}
     permissions:
       contents: write
     steps:
@@ -162,6 +217,8 @@ jobs:
     needs: prepare
     if: vars.ANDROID_RELEASE == 'true'
     runs-on: ubuntu-24.04
+    env:
+      TAG: ${{ needs.prepare.outputs.tag }}
     permissions:
       contents: write
     steps:
@@ -244,6 +301,8 @@ jobs:
     needs: [prepare, windows, apk]
     if: ${{ !cancelled() && needs.windows.result == 'success' && (needs.apk.result == 'success' || needs.apk.result == 'skipped') }}
     runs-on: ubuntu-24.04
+    env:
+      TAG: ${{ needs.prepare.outputs.tag }}
     permissions:
       contents: write
     steps:
