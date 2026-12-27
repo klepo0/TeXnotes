@@ -17,7 +17,8 @@ name: Release files
 # with "tag" set (such as v0.1.0): then the version is not raised. That
 # builds the tag's commit, else the draft's target, else the "Release vX.Y.Z"
 # commit on main (a run that failed before making its draft; re-running that
-# run's failed jobs would only try to raise the version again, and fail). A pushed
+# run's failed jobs would only try to raise the version again, and fail). With
+# none of these it stops. A pushed
 # v* tag also runs it, for a version already in the code.
 #
 # The workflow makes the release as a draft if there is none, attaches the
@@ -82,6 +83,8 @@ jobs:
       tag: ${{ steps.bump.outputs.tag }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # the whole history, to find a release commit
 
       # Run by hand without a tag: raise the version and push the release
       # commit to main. Otherwise the tag given or pushed.
@@ -138,14 +141,15 @@ jobs:
           elif target=$(gh release view "$TAG" --json targetCommitish --jq .targetCommitish 2>/dev/null); then
             sha=$(gh api "repos/$GH_REPO/commits/$target" --jq .sha)
             echo "Building the target of the draft release $TAG ($target) at $sha"
-          elif sha=$(gh api "repos/$GH_REPO/commits?sha=main&per_page=100" \
-              --jq "[.[] | select(.commit.message == \"Release $TAG\")][0].sha // empty") && [ -n "$sha" ]; then
-            # A run that raised the version failed before its draft was made:
-            # build the release commit it pushed, not a newer main.
-            echo "Building the release commit of $TAG on main at $sha"
           else
-            sha="$GITHUB_SHA"
-            echo "Tag $TAG does not exist yet: building $GITHUB_REF_NAME at $sha"
+            # A run that raised the version failed before its draft was made:
+            # build the release commit it pushed, never a newer main. With no
+            # such commit, stop: push the tag yourself to release a version
+            # set by hand.
+            git fetch -q origin main
+            sha=$(git log --format='%H %s' FETCH_HEAD | awk -v m="Release $TAG" 'substr($0, 42) == m { print $1; exit }')
+            [ -n "$sha" ] || { echo "::error::Tag $TAG, a release for it and a \"Release $TAG\" commit on main: none exists. Leave tag empty for a new version, or push the tag."; exit 1; }
+            echo "Building the release commit of $TAG on main at $sha"
           fi
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
 
