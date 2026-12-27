@@ -14,7 +14,10 @@ name: Release files
 # version. A new run raises the version again.
 #
 # To rebuild a release that exists, or to finish one whose run failed, run it
-# with "tag" set (such as v0.1.0): then the version is not raised. A pushed
+# with "tag" set (such as v0.1.0): then the version is not raised. That
+# builds the tag's commit, else the draft's target, else the "Release vX.Y.Z"
+# commit on main (a run that failed before making its draft; re-running that
+# run's failed jobs would only try to raise the version again, and fail). A pushed
 # v* tag also runs it, for a version already in the code.
 #
 # The workflow makes the release as a draft if there is none, attaches the
@@ -135,6 +138,11 @@ jobs:
           elif target=$(gh release view "$TAG" --json targetCommitish --jq .targetCommitish 2>/dev/null); then
             sha=$(gh api "repos/$GH_REPO/commits/$target" --jq .sha)
             echo "Building the target of the draft release $TAG ($target) at $sha"
+          elif sha=$(gh api "repos/$GH_REPO/commits?sha=main&per_page=100" \
+              --jq "[.[] | select(.commit.message == \"Release $TAG\")][0].sha // empty") && [ -n "$sha" ]; then
+            # A run that raised the version failed before its draft was made:
+            # build the release commit it pushed, not a newer main.
+            echo "Building the release commit of $TAG on main at $sha"
           else
             sha="$GITHUB_SHA"
             echo "Tag $TAG does not exist yet: building $GITHUB_REF_NAME at $sha"
