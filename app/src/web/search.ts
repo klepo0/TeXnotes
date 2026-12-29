@@ -10,8 +10,12 @@ const B = 0.75;
 const CJK = /[\u3005-\u3007\u3041-\u309F\u30A1-\u30FA\u30FC-\u30FF\u31F0-\u31FF\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF\uFF66-\uFF9F]/u;
 const WORD = /[\p{L}\p{M}\p{N}_]+/gu;
 
-/** Words of `text`, folded. A CJK run gives its characters and their pairs. */
-export function tokenize(text: string): string[] {
+/**
+ * Words of `text`, folded. A CJK run gives the pairs of neighbouring
+ * characters; in the index (not in a query) its last character too, so a
+ * one-character query finds the run's end ("語" in "日本語").
+ */
+export function tokenize(text: string, query = false): string[] {
   const out: string[] = [];
   for (const m of fold(text).matchAll(WORD)) {
     const w = m[0];
@@ -26,8 +30,8 @@ export function tokenize(text: string): string[] {
         continue;
       }
       const cs = [...part];
-      if (cs.length === 1) out.push(cs[0]);
       for (let i = 0; i + 1 < cs.length; i++) out.push(cs[i] + cs[i + 1]);
+      if (cs.length === 1 || !query) out.push(cs[cs.length - 1]);
     }
   }
   return out;
@@ -60,7 +64,7 @@ export function parseQuery(q: string): Query {
       if (addFilter(lower)) continue;
       if (lower.length > 1 && lower.startsWith("#")) out.tags.push(lower.slice(1));
       else {
-        out.words.push(...tokenize(lower));
+        out.words.push(...tokenize(lower, true));
         for (const run of lower.split(/[^\u3005-\u9FFF\uF900-\uFAFF\uFF66-\uFF9F]/u)) if ([...run].length > 2) out.phrases.push(run);
       }
     }
@@ -85,7 +89,7 @@ export function parseQuery(q: string): Query {
       addPlain(before);
       const phrase = fold(quoted);
       if (phrase) {
-        out.words.push(...tokenize(phrase));
+        out.words.push(...tokenize(phrase, true));
         out.phrases.push(phrase);
       }
     }

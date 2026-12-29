@@ -131,6 +131,19 @@ describe("web sync with GitHub", () => {
     await a.s.restore("a.tmd", h[1].id);
     expect(text(a.v, "a.tmd")).toBe("first\n");
   });
+
+  it("restores an earlier version of an image byte for byte", async () => {
+    const a = await device("iPhone");
+    const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0xff, 0x00, 0xfe]);
+    await a.v.createFile("figure.png", png);
+    await a.s.sync();
+    await a.v.syncWrite("figure.png", new Uint8Array([1, 2, 3]), a.v.oidOf("figure.png"), false);
+    await a.s.sync();
+    const h = await a.s.history("figure.png");
+    expect(h).toHaveLength(2);
+    await a.s.restore("figure.png", h[1].id);
+    expect([...(await a.v.readBytes("figure.png"))]).toEqual([...png]);
+  });
 });
 
 describe("sync helpers", () => {

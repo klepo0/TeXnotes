@@ -140,6 +140,11 @@ const WIKILINK_RE = /(!?)\[\[([^[\]\n]+?)\]\]/g;
 // [text](url "title") and ![alt](url); one level of brackets in the text.
 const MD_LINK_RE = /(!?)\[((?:[^[\]\n]|\[[^[\]\n]*\])*)\]\(\s*(<[^>\n]*>|[^\s()<>]+(?:\([^\s()]*\)[^\s()<>]*)*)(?:\s+(?:"[^"\n]*"|'[^'\n]*'|\([^)\n]*\)))?\s*\)/g;
 
+// [label]: url "title", at the start of a line.
+const REF_DEF_RE = /^ {0,3}\[((?:[^[\]\n\\]|\\.)+)\]:[ \t]*(<[^>\n]*>|\S+)(?:[ \t]+(?:"[^"\n]*"|'[^'\n]*'|\([^)\n]*\)))?[ \t]*$/gm;
+// [text][label], [text][] or [label], not followed by ( or :.
+const REF_LINK_RE = /(!?)\[((?:[^[\]\n]|\[[^[\]\n]*\])*)\](?:\[([^[\]\n]*)\])?(?![(:[])/g;
+
 /** Code blocks, code spans, HTML and maths: where links and tags are not looked for. */
 function codeAndMath(content: string, bodyStart: number): Range[] {
   const skip: Range[] = [];
@@ -318,32 +323,63 @@ export function parseNote(content: string, texmark: boolean): ParsedNote {
       }
       if (m[1] === "" && m[2].includes("](")) mdLinks(start + 1, start + 1 + m[2].length);
       linkRanges.push([start, end]);
-      let url = m[3].trim().replace(/^</, "").replace(/>$/, "");
-      if (!url || isExternal(url)) continue;
-      const hash = url.indexOf("#");
-      const decode = (s: string) => {
-        try {
-          return decodeURIComponent(s);
-        } catch {
-          return s;
-        }
-      };
-      const path = decode(hash < 0 ? url : url.slice(0, hash));
-      if (!path) continue;
-      const sub = hash < 0 ? "" : decode(url.slice(hash + 1));
-      out.links.push({
-        target: path,
-        subpath: sub || null,
-        display: headingText(m[2]) || null,
-        embed: m[1] === "!",
-        kind: "markdown",
-        start,
-        end,
-        line: lines.lineOf(start),
-      });
+      addLink(m[3], m[2], m[1] === "!", start, end);
     }
   };
+  /** A link to `dest` (as written, maybe in <>), shown as `text`, if it points into the notebook. */
+  const addLink = (dest: string, text: string, embed: boolean, start: number, end: number) => {
+    const url = dest.trim().replace(/^</, "").replace(/>$/, "");
+    if (!url || isExternal(url)) return;
+    const hash = url.indexOf("#");
+    const decode = (s: string) => {
+      try {
+        return decodeURIComponent(s);
+      } catch {
+        return s;
+      }
+    };
+    const path = decode(hash < 0 ? url : url.slice(0, hash));
+    if (!path) return;
+    const sub = hash < 0 ? "" : decode(url.slice(hash + 1));
+    out.links.push({
+      target: path,
+      subpath: sub || null,
+      display: headingText(text) || null,
+      embed,
+      kind: "markdown",
+      start,
+      end,
+      line: lines.lineOf(start),
+    });
+  };
   mdLinks(bodyStart, content.length);
+
+  // Reference links: [text][label], [text][] and [label], with "[label]: url" anywhere in the note.
+  const defs = new Map<string, string>();
+  const label = (l: string) => fold(l.trim().replace(/\s+/g, " "));
+  for (const d of content.matchAll(REF_DEF_RE)) {
+    const at = d.index! + d[0].indexOf("[");
+    if (at < bodyStart || inRanges(blocked, at)) continue;
+    linkRanges.push([d.index!, d.index! + d[0].length]);
+    const key = label(d[1]);
+    if (key && !defs.has(key)) defs.set(key, d[2]);
+  }
+  if (defs.size) {
+    const taken = mergeRanges(linkRanges.slice());
+    for (const r of content.matchAll(REF_LINK_RE)) {
+      const start = r.index!;
+      const end = start + r[0].length;
+      if (start < bodyStart || escaped(content, start) || inRanges(blocked, start) || inRanges(taken, start)) continue;
+      // Not part of a [[wikilink]].
+      if (content[start - 1] === "[" || content[end] === "]" || r[2].startsWith("[")) continue;
+      const key = label(r[3] === undefined || r[3] === "" ? r[2] : r[3]);
+      const dest = defs.get(key);
+      if (dest === undefined) continue;
+      linkRanges.push([start, end]);
+      addLink(dest, r[2], r[1] === "!", start, end);
+    }
+    out.links.sort((a, b) => a.start - b.start);
+  }
   const noWiki = mergeRanges([...skip, ...linkRanges]);
 
   WIKILINK_RE.lastIndex = 0;

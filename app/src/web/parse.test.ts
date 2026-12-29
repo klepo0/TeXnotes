@@ -45,6 +45,13 @@ describe("web note parsing (as cairn-core's parse.rs)", () => {
     expect(parseNote("- item\n---\n", true).headings).toEqual([]);
     expect(parseNote("\n---\n", true).headings).toEqual([]);
   });
+
+  it("finds reference links: full, collapsed and shortcut", () => {
+    const src = "See [groups][g], [Rings][] and [fields].\n![a figure][pic] and [nothing][none], [[Wiki]].\n\n`[g]` stays code.\n\n[g]: Groups.md\n[rings]: <Algebra/Rings.md> \"Rings\"\n[FIELDS]: Fields.md#top\n[pic]: figure.png\n[web]: https://example.org\n";
+    expect(targets(src, false)).toEqual(["m:Groups.md", "m:Algebra/Rings.md", "m:Fields.md", "!m:figure.png", "w:Wiki"]);
+    expect(parseNote(src, false).links[2].subpath).toBe("top");
+    expect(targets("[x][y]\n", false)).toEqual([]);
+  });
 });
 
 describe("web search", () => {
@@ -58,6 +65,12 @@ describe("web search", () => {
     expect(search(docs, "oper", 10).map((h) => h.path).sort()).toEqual(["Groups.tmd", "Rings.tmd"]);
     expect(search(docs, "roup", 10)).toEqual([]);
   });
+  it("finds a character at the end of a CJK word", () => {
+    const cjk = [prepareDoc("ja.md", "ja", "日本語。勉強", [])];
+    for (const q of ["語", "日", "本語", "日本語"]) expect(search(cjk, q, 10).map((h) => h.path)).toEqual(["ja.md"]);
+    expect(search(cjk, "語日", 10)).toEqual([]);
+  });
+
   it("filters by tag and path, and finds phrases", () => {
     expect(search(docs, "tag:algebra", 10).map((h) => h.path)).toEqual(["Groups.tmd"]);
     expect(search(docs, "path:other", 10).map((h) => h.path)).toEqual(["Other/Notes.tmd"]);

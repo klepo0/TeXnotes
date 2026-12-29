@@ -553,16 +553,23 @@ export class GitHubSync {
     return r.data.map((c) => ({ id: c.sha, created: Math.floor(Date.parse(c.commit.author.date) / 1000), device: c.commit.author.name, deleted: false, size: 0 }));
   }
 
+  /** The text of `path` at version `id`, for showing it. */
   async revision(id: string, path: string): Promise<string> {
+    return dec.decode(await this.revisionBytes(id, path));
+  }
+
+  /** The bytes of `path` at version `id`, as GitHub has them. */
+  private async revisionBytes(id: string, path: string): Promise<Uint8Array> {
     const r = await this.api<{ content?: string; encoding?: string }>("GET", `${this.repoPath()}/contents/${path.split("/").map(encodeURIComponent).join("/")}?ref=${id}`);
     if (r.status === 404) throw new SyncError("that version is a deletion; it has no text to restore");
     if (r.status !== 200 || r.data.content === undefined) this.fail("read that version", r);
-    return dec.decode(unbase64(r.data.content));
+    return unbase64(r.data.content);
   }
 
   /** Put an earlier version back, if the note has no changes that are not synced yet. */
   async restore(path: string, id: string) {
-    const text = enc.encode(await this.revision(id, path));
+    // The bytes as they were: an image or other attachment must not go through text.
+    const text = await this.revisionBytes(id, path);
     const synced = this.state?.tree[path]?.[0] ?? null;
     const now = this.vault.oidOf(path);
     if (now !== synced) throw new SyncError(`${path} has changes that are not synced yet, so nothing was restored`);
