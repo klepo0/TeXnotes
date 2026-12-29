@@ -466,7 +466,8 @@ export class PluginHost {
 
   /** Delete a plugin's file (the caller turns it off first). */
   async remove(file: string): Promise<void> {
-    if (pluginFileName(file) !== file) throw new Error(`"${file}" is not a plugin file name`);
+    // Any plugin Settings lists (also one put there by hand, "My Plugin.js"), and nothing else.
+    if (/[/\\]/.test(file) || file.startsWith(".") || !(await this.files()).includes(file)) throw new Error(`"${file}" is not a plugin file`);
     this.stop(file);
     await backend.setPluginApproval(file, null).catch(() => {});
     await backend.trashConfig(`plugins/${file}`);
@@ -794,10 +795,14 @@ export class PluginHost {
         // (latex/watch.ts PageInputs), so a file added later, such as a missing
         // \input or figure arriving by sync, draws the page again.
         if (method === "render.exists") return await p.src.exists(path);
+        // A file that is not there has no text and no address, and its absence is recorded like any lookup.
+        if (!(await p.src.exists(path))) return null;
+        // Nor does one that a symlink leads out of the notebook or into a hidden folder.
+        if (!(await backend.pluginCanRead(path).catch(() => false))) return null;
         let value: string | null;
-        if (method === "render.read") value = await p.src.read(path);
-        // A picture that is not there has no address, and its absence is recorded like any lookup.
-        else value = (await p.src.exists(path)) ? await p.src.imageUrl(path) : null;
+        // A file that cannot be read (gone since, not text) is null too, as for a missing one.
+        if (method === "render.read") value = await Promise.resolve(p.src.read(path)).catch(() => null);
+        else value = await p.src.imageUrl(path);
         // `files` is the page's list of files it used (shown as "N files"), so only the ones found.
         if (value != null) p.files.add(path);
         return value;

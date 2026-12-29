@@ -71,7 +71,10 @@
   $effect(() => {
     void app.imageFocus;
     const id = requestAnimationFrame(() => {
-      if (!app.renaming && !app.switcherOpen && !app.paletteOpen && !app.dialog && !app.settingsOpen && !app.historyFor) scroller?.focus({ preventScroll: true });
+      if (!app.renaming && !app.switcherOpen && !app.paletteOpen && !app.dialog && !app.settingsOpen && !app.historyFor) {
+        // A plugin's page scrolls inside its frame (PluginFrame focuses it once it is ready).
+        (scroller?.querySelector("iframe") ?? scroller)?.focus({ preventScroll: true });
+      }
     });
     return () => cancelAnimationFrame(id);
   });

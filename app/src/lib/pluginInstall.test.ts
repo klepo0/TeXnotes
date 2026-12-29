@@ -61,7 +61,20 @@ describe("install and remove", () => {
   it("refuses names that are not plugin file names", async () => {
     const h = host();
     await expect(h.install("../settings.json", "x")).rejects.toThrow(/not a plugin file name/);
-    await expect(h.remove("../settings.json")).rejects.toThrow(/not a plugin file name/);
+    await expect(h.remove("../settings.json")).rejects.toThrow(/not a plugin file/);
+    config.set("settings.json", "{}");
+    config.set("plugins/sub/x.js", "x");
+    await expect(h.remove("../settings.json")).rejects.toThrow(/not a plugin file/);
+    await expect(h.remove("sub/x.js")).rejects.toThrow(/not a plugin file/);
+    expect(config.has("settings.json") && config.has("plugins/sub/x.js")).toBe(true);
+  });
+
+  it("removes a plugin put in the folder by hand under any name Settings lists", async () => {
+    const h = host();
+    config.set("plugins/My Plugin.js", "// @name Mine\n");
+    config.set("plugins/日本語.js", "// @name Nihongo\n");
+    await h.remove("My Plugin.js");
+    await h.remove("日本語.js");
     expect(config.size).toBe(0);
   });
 });

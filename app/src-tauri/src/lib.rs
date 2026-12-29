@@ -216,6 +216,7 @@ pub fn run() {
             commands::set_plugin_approval,
             commands::save_attachment,
             commands::read_text_file,
+            commands::plugin_can_read,
             commands::tags,
             commands::aliases,
             commands::graph,

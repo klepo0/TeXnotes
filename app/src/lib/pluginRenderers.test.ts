@@ -16,6 +16,8 @@ vi.mock("./backend", () => ({
     readConfig: async (name: string) => config.get(name) ?? null,
     pluginApprovals: async () => approveAll(config),
     setPluginApproval: async () => {},
+    // A symlink that leads out of the notebook (see plugin_can_read).
+    pluginCanRead: async (p: string) => !p.startsWith("link-out/"),
   },
 }));
 
@@ -182,6 +184,26 @@ describe("renderer plugins", () => {
     }
     expect(src.asked).toEqual([]);
     expect(await host.handle(manifest, "render.read", ["1", "main.tex"], renders)).toBe("M");
+  });
+
+  it("files a symlink leads out of the notebook, and files that cannot be read, are null", async () => {
+    const host = makeHost();
+    const manifest = parseManifest("tex.js", RENDERER);
+    const src: RenderSources = {
+      read: async (p) => {
+        if (p === "broken.tex") throw new Error("not found");
+        return `text of ${p}`;
+      },
+      exists: () => true,
+      imageUrl: (p) => `vault://${p}`,
+    };
+    const files = new Set<string>();
+    const renders = new Map([[1, { src, files, css: "", script: "", resolve: () => {}, reject: () => {}, timer: 0 as unknown as ReturnType<typeof setTimeout> }]]);
+    expect(await host.handle(manifest, "render.read", ["1", "link-out/secrets.tex"], renders)).toBeNull();
+    expect(await host.handle(manifest, "render.imageUrl", ["1", "link-out/pic.png"], renders)).toBeNull();
+    expect(await host.handle(manifest, "render.read", ["1", "broken.tex"], renders)).toBeNull();
+    expect(await host.handle(manifest, "render.read", ["1", "ok.tex"], renders)).toBe("text of ok.tex");
+    expect([...files]).toEqual(["ok.tex"]);
   });
 
   it("cannot read anything outside a page it is drawing", async () => {

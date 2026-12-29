@@ -16,6 +16,25 @@
   /** The frame page's address (as vault:// in backend.ts: Windows and Android serve custom schemes over http). */
   const src = /Windows|Android/i.test(typeof navigator !== "undefined" ? navigator.userAgent : "") ? "http://plugin-page.localhost/" : "plugin-page://localhost/";
 
+  /** The page is what the reader is looking at: this frame, or the tab around it, has the focus. */
+  function reading(): boolean {
+    const a = document.activeElement;
+    return !!frame && (a === frame || a === document.body || a === frame.closest(".scroller"));
+  }
+
+  /**
+   * A link on the page. The plugin's script could send this message itself,
+   * without a click (with notebook text in the address), so the reader
+   * sees the address and agrees each time.
+   */
+  async function openLink(href: string) {
+    if (!/^(https?|mailto):/i.test(href) || href.length > 2048) return;
+    const ok = await app.confirm({ title: "Open this link?", message: `${label} links to ${href}`, okLabel: "Open link" });
+    if (ok) app.openUrl(href);
+    // Back to the page once the dialog has closed (and put the focus back where it was before).
+    setTimeout(() => frame?.focus(), 50);
+  }
+
   function post(m: unknown) {
     // The frame's origin is opaque, so "*": what goes there is the page it shows anyway.
     frame?.contentWindow?.postMessage(m, "*");
@@ -44,10 +63,13 @@
         ready = true;
         sent = html;
         post({ type: "page", html, css, script, theme });
+        // Opened from the file list, the switcher…: the keys scroll the paper at once.
+        if (reading()) frame.focus();
       } else if (m.type === "open-url") {
-        const href = String(m.href ?? "");
-        if (/^(https?|mailto):/i.test(href)) app.openUrl(href);
+        if (document.activeElement === frame && !app.dialog) void openLink(String(m.href ?? ""));
       } else if (m.type === "key") {
+        // Only while the reader is in the page, not sent by the script at any other time.
+        if (document.activeElement !== frame || app.dialog) return;
         window.dispatchEvent(
           new KeyboardEvent("keydown", {
             key: String(m.key ?? ""),
