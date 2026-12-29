@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { findImage, isLatex, joinSources, renderLatexUnsafe, type LatexSources } from "./render";
+import { findImage, isLatex, joinSources, maskLiterals, renderLatexUnsafe, type LatexSources } from "./render";
+import { PageInputs } from "./watch";
 
 /** A made-up notebook: path -> text. */
 function notebook(files: Record<string, string>): LatexSources & { reads: string[] } {
@@ -106,5 +107,71 @@ describe("LaTeX files", () => {
     const joined = await joinSources("m.tex", notebook({ "m.tex": String.raw`\includegraphics{p}` }));
     expect(joined.text).toBe(String.raw`\includegraphics{p}`);
     expect(joined.warnings).toEqual([]);
+  });
+});
+
+describe("literal LaTeX", () => {
+  const verbatim = String.raw`Write \verb|\input{chapter}| or \lstinline[language=TeX]{\include{chapter}}.
+\begin{verbatim}
+\input{chapter}
+\usepackage{toymacros}
+\bibliography{refs}
+\end{verbatim}
+`;
+
+  it("leaves \\verb and verbatim examples byte for byte, and reads no file for them", async () => {
+    const nb = notebook({ "m.tex": verbatim, "chapter.tex": "CHAPTER", "toymacros.sty": "STY", "m.bbl": "BBL" });
+    const joined = await joinSources("m.tex", nb);
+    expect(joined.text).toBe(verbatim);
+    expect(joined.warnings).toEqual([]);
+    expect(nb.reads).toEqual(["m.tex"]);
+  });
+
+  it("does not drop an example whose file is missing", async () => {
+    const joined = await joinSources("m.tex", notebook({ "m.tex": verbatim }));
+    expect(joined.text).toBe(verbatim);
+    expect(joined.warnings).toEqual([]);
+  });
+
+  it("masks comments, \\verb and verbatim, keeping offsets and newlines", () => {
+    const src = "a % \\input{x}\n\\verb+\\input{y}+ b \\% c\n\\begin{comment}\n\\input{z}\n\\end{comment}d";
+    const masked = maskLiterals(src);
+    expect(masked.length).toBe(src.length);
+    expect(masked.split("\n").length).toBe(src.split("\n").length);
+    expect(masked).not.toContain("input");
+    expect(masked).toContain("b \\% c");
+    expect(masked.endsWith("d")).toBe(true);
+  });
+});
+
+describe("redrawing after changes on disk", () => {
+  async function drawn(files: Record<string, string>) {
+    const rec = new PageInputs();
+    await renderLatexUnsafe("Papers/heat.tex", rec.record(notebook(files)));
+    return rec;
+  }
+
+  it("keeps the page when an unrelated file changes", async () => {
+    const rec = await drawn(files);
+    expect(await rec.stale(notebook({ ...files, "Attachments/photo.png": "", "Other note.tmd": "x" }))).toBe(false);
+  });
+
+  it("draws again when a file it read changes", async () => {
+    const rec = await drawn(files);
+    expect(await rec.stale(notebook({ ...files, "Papers/sections/main.tex": "changed" }))).toBe(true);
+  });
+
+  it("draws again when a missing \\input file appears", async () => {
+    const without = { ...files } as Record<string, string>;
+    delete without["Papers/sections/main.tex"];
+    const rec = await drawn(without);
+    expect(await rec.stale(notebook(without))).toBe(false);
+    expect(await rec.stale(notebook(files))).toBe(true);
+  });
+
+  it("draws again when an image it shows changes", async () => {
+    const rec = await drawn(files);
+    const nb = notebook(files);
+    expect(await rec.stale({ ...nb, imageUrl: (p) => `vault://localhost/${p}?v=2` })).toBe(true);
   });
 });

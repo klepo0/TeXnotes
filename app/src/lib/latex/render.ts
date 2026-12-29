@@ -35,12 +35,67 @@ export interface LatexPage {
   warnings: string[];
 }
 
+/** Environments whose body LaTeX prints as it is: nothing in them is followed. */
+const LITERAL_ENVS = /^(?:verbatim\*?|Verbatim\*?|lstlisting|minted|comment|alltt)$/;
+
 /**
- * Comments masked out with spaces, so that a commented-out \input is not
- * followed; offsets stay those of `src`.
+ * `src` with what LaTeX does not read as commands blanked out with spaces:
+ * comments, \verb and \lstinline examples and verbatim-like environments.
+ * Offsets (and newlines) stay those of `src`, so a match found in the
+ * result can be cut out of `src`.
  */
-function maskComments(src: string): string {
-  return src.replace(/(^|[^\\])((?:\\\\)*)%[^\n]*/g, (m, pre: string, bs: string) => pre + bs + " ".repeat(m.length - pre.length - bs.length));
+export function maskLiterals(src: string): string {
+  const out = src.split("");
+  const blank = (from: number, to: number) => {
+    for (let k = from; k < to; k++) if (out[k] !== "\n") out[k] = " ";
+  };
+  let i = 0;
+  while (i < src.length) {
+    const c = src[i];
+    if (c === "%") {
+      const e = src.indexOf("\n", i);
+      const end = e < 0 ? src.length : e;
+      blank(i, end);
+      i = end;
+      continue;
+    }
+    if (c !== "\\") {
+      i++;
+      continue;
+    }
+    const name = /^\\([a-zA-Z@]+)\*?/.exec(src.slice(i, i + 40));
+    if (!name) {
+      i += 2; // \% \\ \{ and the like
+      continue;
+    }
+    const after = i + name[0].length;
+    if (name[1] === "verb" || name[1] === "lstinline") {
+      let j = after;
+      if (name[1] === "lstinline" && src[j] === "[") j = Math.max(j, src.indexOf("]", j) + 1);
+      const open = src[j];
+      if (open && !/[\s a-zA-Z]/.test(open)) {
+        const close = open === "{" ? "}" : open;
+        const e = src.indexOf(close, j + 1);
+        const nl = src.indexOf("\n", j + 1);
+        // \verb ends on its line in LaTeX; an unclosed one stops there.
+        const end = e < 0 || (nl >= 0 && nl < e) ? (nl < 0 ? src.length : nl) : e + 1;
+        blank(i, end);
+        i = end;
+        continue;
+      }
+    } else if (name[1] === "begin") {
+      const env = /^\s*\{([^{}]*)\}/.exec(src.slice(after, after + 60));
+      if (env && LITERAL_ENVS.test(env[1])) {
+        const stop = src.indexOf(`\\end{${env[1]}}`, after);
+        const end = stop < 0 ? src.length : stop + env[1].length + 6;
+        blank(i, end);
+        i = end;
+        continue;
+      }
+    }
+    i = after;
+  }
+  return out.join("");
 }
 
 const INPUT_RE = /\\(input|include|subfile)(?![a-zA-Z@])\s*(?:\{([^{}]*)\}|([^\s{}\\%]+))/g;
@@ -66,7 +121,7 @@ export async function joinSources(path: string, src: LatexSources): Promise<{ te
   if (main == null) throw new Error("This file could not be read as text.");
 
   async function expand(text: string, depth: number, stack: string[]): Promise<string> {
-    const masked = maskComments(text);
+    const masked = maskLiterals(text);
     let out = "";
     let last = 0;
     for (const m of masked.matchAll(INPUT_RE)) {
@@ -102,7 +157,7 @@ export async function joinSources(path: string, src: LatexSources): Promise<{ te
   // The author's own packages beside the paper (\usepackage{mymacros} with
   // mymacros.sty there): their definitions follow the \usepackage.
   {
-    const masked = maskComments(text);
+    const masked = maskLiterals(text);
     let out = "";
     let last = 0;
     for (const m of masked.matchAll(/\\(?:usepackage|RequirePackage)\s*(?:\[[^\]]*\])?\s*\{([^{}]*)\}/g)) {
@@ -124,12 +179,12 @@ export async function joinSources(path: string, src: LatexSources): Promise<{ te
   }
 
   // \bibliography{refs}: BibTeX's output, main.bbl, holds the reference list.
-  if (/\\(bibliography|printbibliography)\b/.test(maskComments(text)) && !/\\begin\{thebibliography\}/.test(text)) {
+  if (/\\(bibliography|printbibliography)\b/.test(maskLiterals(text)) && !/\\begin\{thebibliography\}/.test(maskLiterals(text))) {
     const bbl = path.replace(/\.[^./]*$/, "") + ".bbl";
     const list = src.exists(bbl) ? await src.read(bbl) : null;
     if (list != null) {
       files.push(bbl);
-      const masked = maskComments(text);
+      const masked = maskLiterals(text);
       const m = /\\(?:bibliography\s*\{[^{}]*\}|printbibliography\b(?:\s*\[[^\]]*\])?)/.exec(masked);
       if (m) text = text.slice(0, m.index) + list + text.slice(m.index + m[0].length);
     }

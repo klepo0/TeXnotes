@@ -3,9 +3,11 @@
   // made from the file, the files it \input-s, the author's .sty files and
   // the .bbl beside it (see latex/render.ts), and drawn again when any of
   // them changes on disk.
+  import { untrack } from "svelte";
   import { app, type Tab } from "../app.svelte";
   import { backend } from "../backend";
-  import { renderLatex, type LatexPage } from "../latex/render";
+  import { renderLatex, type LatexPage, type LatexSources } from "../latex/render";
+  import { PageInputs } from "../latex/watch";
   import { fileName } from "../paths";
 
   let { tab }: { tab: Tab } = $props();
@@ -14,51 +16,61 @@
   let showWarnings = $state(false);
   let scroller: HTMLDivElement;
   let gen = 0;
-  /** The text of each file the page was made from: a change elsewhere does not draw it again. */
-  let seen = new Map<string, string | null>();
+  /** What the page on screen was drawn from (see latex/watch.ts). */
+  let inputs: PageInputs | null = null;
 
-  async function draw() {
+  /** The notebook as it is now. Read outside any effect's tracking: only fileSeq starts a redraw. */
+  function sources(): LatexSources {
+    const exists = new Set(untrack(() => app.filePaths));
+    return {
+      read: (p) => backend.readTextFile(p),
+      exists: (p) => exists.has(p),
+      imageUrl: (p) => untrack(() => app.imageSrc(p)),
+    };
+  }
+
+  /** Draw the page. The one on screen stays (and keeps its scroll position) until the new one is ready. */
+  async function draw(path: string) {
     const my = ++gen;
-    const read = new Map<string, string | null>();
-    const exists = new Set(app.filePaths);
+    const rec = new PageInputs();
     try {
-      const out = await renderLatex(tab.path, {
-        read: async (p) => {
-          const text = await backend.readTextFile(p);
-          read.set(p, text);
-          return text;
-        },
-        exists: (p) => exists.has(p),
-        imageUrl: (p) => app.imageSrc(p),
-      });
+      const out = await renderLatex(path, rec.record(sources()));
       if (my !== gen) return;
       page = out;
       failed = null;
-      seen = read;
+      inputs = rec;
     } catch (e) {
       if (my !== gen) return;
       failed = e instanceof Error ? e.message : String(e);
+      inputs = rec;
     }
   }
 
-  // Changes on disk: draw again only if one of the page's files changed.
-  async function maybeRedraw() {
-    if (!page || seen.size === 0) return draw();
-    for (const [p, text] of seen) {
-      if ((await backend.readTextFile(p).catch(() => null)) !== text) return draw();
-    }
-  }
-
+  // Another file in this tab: start from an empty page.
   $effect(() => {
-    void tab.path;
-    page = null;
-    seen = new Map();
-    void draw();
+    const path = tab.path;
+    untrack(() => {
+      page = null;
+      inputs = null;
+      void draw(path);
+    });
   });
 
+  // Changes on disk, and the file list once it is read again after them (a
+  // file added or removed): draw again only if they touch what the page was
+  // drawn from.
   $effect(() => {
     void app.fileSeq;
-    const t = setTimeout(() => void maybeRedraw(), 150);
+    void app.entries;
+    const t = setTimeout(() => {
+      const path = untrack(() => tab.path);
+      const was = inputs;
+      if (!was) return;
+      const my = gen;
+      void was.stale(sources()).then((stale) => {
+        if (stale && my === gen && inputs === was) void draw(path);
+      });
+    }, 150);
     return () => clearTimeout(t);
   });
 
