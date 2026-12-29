@@ -2,7 +2,7 @@
 // repository in memory and answers the REST calls the sync makes.
 
 import "fake-indexeddb/auto";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { conflictName, GitHubSync, mergeText, parseRepoUrl } from "./gitsync";
 import { putNotebook } from "./idb";
 import { WebVault } from "./vault";
@@ -108,6 +108,38 @@ describe("web sync with GitHub", () => {
     expect(gh.headTree()).toEqual({ "a.tmd": "v0\n", "b.tmd": "b, from the phone\n" });
     expect(text(a.v, "a.tmd")).toBe("v0\n");
     expect(st.conflicts).toEqual([]);
+  });
+
+  it("starts from what another tab's sync left, so a pulled change is not sent back", async () => {
+    await gh.commitFiles({ "a.tmd": "v0\n" });
+    const one = await device("iPhone");
+    await one.s.sync();
+    // A second tab on the same notebook, opened now.
+    const v2 = await WebVault.open(one.v.name);
+    const two = new GitHubSync(v2);
+    await two.load();
+    await gh.commitFiles({ "a.tmd": "v1\n" });
+    await one.s.sync();
+    await vi.waitFor(() => expect(text(v2, "a.tmd")).toBe("v1\n"));
+    await gh.commitFiles({ "a.tmd": "v0\n" });
+    const st = await two.sync();
+    expect(st.lastError).toBeNull();
+    expect(gh.headTree()).toEqual({ "a.tmd": "v0\n" });
+    expect(text(v2, "a.tmd")).toBe("v0\n");
+    expect(st.conflicts).toEqual([]);
+  });
+
+  it("runs one sync at a time across tabs", async () => {
+    await gh.commitFiles({ "a.tmd": "a\n" });
+    const one = await device("iPhone");
+    await one.s.sync();
+    const two = new GitHubSync(await WebVault.open(one.v.name));
+    await two.load();
+    await one.v.createNote("b.tmd", "b\n");
+    const [x, y] = await Promise.all([one.s.sync(), two.sync()]);
+    expect([x.lastError, y.lastError]).toEqual([null, null]);
+    expect(gh.headTree()).toEqual({ "a.tmd": "a\n", "b.tmd": "b\n" });
+    expect(gh.requests.filter((r) => r.startsWith("PATCH"))).toHaveLength(1);
   });
 
   it("refuses to empty the repository when the notebook looks empty", async () => {

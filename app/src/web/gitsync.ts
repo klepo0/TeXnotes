@@ -149,6 +149,24 @@ function hasChildren(t: Tree, p: string): boolean {
   return Object.keys(t).some((k) => k.startsWith(dir));
 }
 
+const chains = new Map<string, Promise<unknown>>();
+
+/** Run `fn` holding the lock `name`: the browser's Web Lock (shared by its tabs) where there is one, and this page's own queue. */
+async function exclusive(name: string, fn: () => Promise<void>): Promise<void> {
+  const held = async (): Promise<void> => {
+    if (typeof navigator !== "undefined" && navigator.locks) await navigator.locks.request(name, fn);
+    else await fn();
+  };
+  const prev = chains.get(name) ?? Promise.resolve();
+  const next = prev.catch(() => {}).then(held);
+  chains.set(name, next);
+  try {
+    await next;
+  } finally {
+    if (chains.get(name) === next) chains.delete(name);
+  }
+}
+
 export class GitHubSync {
   private state: SyncState | null = null;
   private running: Promise<SyncStatus> | null = null;
@@ -288,21 +306,30 @@ export class GitHubSync {
     this.running = (async () => {
       this.state_ = "syncing";
       this.onStatus(this.status());
-      try {
-        await this.run();
-        this.state!.lastError = null;
-        this.state!.lastSync = Date.now();
-        this.state_ = "idle";
-      } catch (e) {
-        if (this.state) {
-          this.state.lastError = e instanceof SyncError ? e.message : String(e);
-          this.state_ = "error";
+      // One sync of a notebook at a time, across every tab that has it open.
+      // Each starts from what the last one left: its saved state and the
+      // notebook as stored, not this tab's copies of them.
+      await exclusive(`texnotes-sync:${this.vault.name}`, async () => {
+        try {
+          this.state = (await kvGet<SyncState>(this.key())) ?? null;
+          if (!this.state) return;
+          await this.vault.reload();
+          await this.run();
+          this.state.lastError = null;
+          this.state.lastSync = Date.now();
+          this.state_ = "idle";
+        } catch (e) {
+          if (this.state) {
+            this.state.lastError = e instanceof SyncError ? e.message : String(e);
+            this.state_ = "error";
+          }
+        } finally {
+          this.blobs.clear();
+          await this.save().catch(() => {});
         }
-      } finally {
-        this.blobs.clear();
-        await this.save().catch(() => {});
-        this.running = null;
-      }
+      });
+      if (!this.state) this.state_ = "off";
+      this.running = null;
       const st = this.status();
       this.onStatus(st);
       return st;

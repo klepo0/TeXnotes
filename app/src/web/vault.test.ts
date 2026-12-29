@@ -74,6 +74,30 @@ describe("the web notebook in two tabs", () => {
   });
 });
 
+describe("folders in two tabs", () => {
+  beforeEach(() => vi.stubGlobal("BroadcastChannel", undefined));
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("does not turn another tab's file into a folder", async () => {
+    const { one, two } = await twoTabs();
+    await one.createFile("D", new Uint8Array([1, 2, 3]));
+    expect(await code(two.createNote("D/note.tmd", "x\n"))).not.toBe("ok");
+    const now = await WebVault.open(one.name);
+    expect(now.kindOf("D")).toBe("file");
+    expect([...now.readBytes("D")]).toEqual([1, 2, 3]);
+    expect(now.has("D/note.tmd")).toBe(false);
+  });
+
+  it("does not write into a folder another tab deleted", async () => {
+    const { one } = await twoTabs();
+    await one.createFolder("F");
+    const two = await WebVault.open(one.name);
+    await one.delete("F");
+    expect(await code(two.createNote("F/note.tmd", "x\n"))).not.toBe("ok");
+    expect((await WebVault.open(one.name)).has("F/note.tmd")).toBe(false);
+  });
+});
+
 describe("tabs telling each other", () => {
   it("brings another tab's save into this tab", async () => {
     const { one, two } = await twoTabs();

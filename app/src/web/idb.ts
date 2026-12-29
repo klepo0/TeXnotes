@@ -84,11 +84,17 @@ export async function loadEntries(nb: string): Promise<StoredEntry[]> {
   return result(d.transaction("files").objectStore("files").getAll(range) as IDBRequest<StoredEntry[]>);
 }
 
-/** What an entry must be for a write to go ahead: a file with this blob id, or (null) nothing at all. */
+/**
+ * What an entry must be for a write to go ahead: a file with this blob id,
+ * nothing at all (null), or a folder ("dir").
+ */
 export interface Expect {
   path: string;
   oid: string | null;
 }
+
+/** `Expect.oid` for a folder. */
+export const DIR = "dir";
 
 /**
  * Write and delete entries in one transaction: all or nothing. Each of
@@ -101,17 +107,19 @@ export async function commit(nb: string, put: StoredEntry[], del: string[] = [],
   const tx = d.transaction("files", "readwrite");
   const s = tx.objectStore("files");
   let failed: string | null = null;
-  let left = expect.length;
+  // A folder written here may already be there, but must not replace a file.
+  const checks: (Expect & { dirOk?: boolean })[] = [...expect, ...put.filter((e) => e.kind === "dir" && !expect.some((x) => x.path === e.path)).map((e) => ({ path: e.path, oid: null, dirOk: true }))];
+  let left = checks.length;
   const write = () => {
     for (const p of del) s.delete([nb, p]);
     for (const e of put) s.put(e);
   };
   if (!left) write();
-  for (const x of expect) {
+  for (const x of checks) {
     const req = s.get([nb, x.path]) as IDBRequest<StoredEntry | undefined>;
     req.onsuccess = () => {
       const e = req.result;
-      const ok = x.oid === null ? !e : e?.kind === "file" && e.oid === x.oid;
+      const ok = x.oid === null ? !e || (!!x.dirOk && e.kind === "dir") : x.oid === DIR ? e?.kind === "dir" : e?.kind === "file" && e.oid === x.oid;
       if (!ok && failed === null) failed = x.path;
       if (--left === 0) {
         if (failed === null) write();

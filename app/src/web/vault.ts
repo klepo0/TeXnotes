@@ -6,7 +6,7 @@
 import { LinkIndex, linkKeyForFile, linkKeyForTarget } from "../lib/links";
 import { extension, fileName, isHidden, isInside, isMarkdown, isSameOrInside, isTexmark, join, parent, rebase, resolveRelative, stem } from "../lib/paths";
 import type { Backlinks, Change, CoreError, FileStat, GraphData, NoteAliases, NoteInfo, OutgoingLink, SearchHit, TagCount, LinkKind, WriteResult } from "../lib/types";
-import { commit, loadEntries, loadEntry, type Expect, type StoredEntry } from "./idb";
+import { commit, DIR, loadEntries, loadEntry, type Expect, type StoredEntry } from "./idb";
 import { lineContext, parseNote, type Link, type ParsedNote } from "./parse";
 import { prepareDoc, search, type SearchDoc } from "./search";
 
@@ -218,7 +218,7 @@ export class WebVault {
       expect,
     );
     if (failed !== null) {
-      await this.refresh(expect.map((x) => x.path));
+      await this.refresh([...expect.map((x) => x.path), ...put.filter((e) => e.kind === "dir").map((e) => e.path)]);
       return failed;
     }
     let names = false;
@@ -240,11 +240,17 @@ export class WebVault {
     return null;
   }
 
+  /** Bring this tab's copy of the whole notebook up to date with storage. */
+  async reload() {
+    const stored = new Map((await loadEntries(this.name)).map((s) => [s.path, s]));
+    await this.refresh([...stored.keys(), ...this.entries.keys()], async (p) => stored.get(p));
+  }
+
   /** Read `paths` again from storage (another tab changed them); the changes go to the page as changes on disk. */
-  async refresh(paths: string[]) {
+  async refresh(paths: string[], read = (p: string) => loadEntry(this.name, p)) {
     const changes: Change[] = [];
     for (const p of new Set(paths)) {
-      const s = await loadEntry(this.name, p);
+      const s = await read(p);
       const had = this.entries.get(p);
       if (!s) {
         if (!had) continue;
@@ -271,7 +277,10 @@ export class WebVault {
     const existed = this.entries.get(path);
     const e: Entry = { path, kind: "file", mtime: Date.now(), data, oid: await gitOid(data) };
     changes.push(existed ? { type: "modified", entry: this.stat(e) } : { type: "created", entry: this.stat(e) });
-    const failed = await this.save([...extra, e], [], changes, bySync, expect === undefined ? [] : [{ path, oid: expect }]);
+    // Its folders: the ones this tab takes as there must still be folders (another tab may have deleted one or put a file there).
+    const folders: Expect[] = [];
+    for (let d = parent(path); d; d = parent(d)) if (!extra.some((x) => x.path === d)) folders.push({ path: d, oid: DIR });
+    const failed = await this.save([...extra, e], [], changes, bySync, [...(expect === undefined ? [] : [{ path, oid: expect }]), ...folders]);
     if (failed !== null) throw coreError("conflict", path);
     return { entry: this.stat(e), hash: e.oid!, changes };
   }
