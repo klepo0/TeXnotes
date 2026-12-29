@@ -11,7 +11,8 @@
 //   // @permissions editor
 //
 // Permissions: "read" (list and read notes), "write" (create or change
-// notes), "editor" (read and replace the selection in the open note).
+// notes), "editor" (read and replace the selection in the open note),
+// "render" (draw the notebook's .tex files: see "Renderers" below).
 // Commands and toasts need no permission. "Notes" are the Markdown files
 // notes.list returns: never anything in .cairn/, .git/, .trash/ or other
 // hidden files and folders, and never a file reached through a symlink that
@@ -24,6 +25,19 @@
 // saw) in the app's own config folder, by vault. A listed plugin whose file
 // has no matching approval stays off until the user turns it on again. Only
 // files Settings > Plugins lists (top-level *.js in .cairn/plugins) can run.
+//
+// Renderers: a plugin with "render" can take over how .tex files are drawn,
+// with cairn.latex.setRenderer(render, { css, script }). For each .tex file on
+// screen the host calls render(doc) in the worker; doc.read(path),
+// doc.exists(path) and doc.imageUrl(path) reach the files that page needs, and
+// only while that render runs. The HTML it returns is sanitized like every
+// other page and drawn with `css` and `script` in a sandboxed frame that
+// cannot reach the app or the network (components/PluginFrame.svelte). The last
+// plugin to set a renderer draws; when it stops, the one before it (or the
+// built-in renderer) does again.
+//
+// Other header lines (@version, @author, @license, @homepage) are shown in
+// Settings > Plugins and change nothing else.
 //
 // Limits: the host stops a plugin, and turns it off, when a command runs longer
 // than 30 s, when it answers none of the host's pings for 30 s (a busy loop), or
@@ -38,13 +52,46 @@ import { isHidden, isMarkdown } from "./paths";
 import { sha256Hex } from "./sha256";
 import { errorMessage } from "./types";
 
-export type Permission = "read" | "write" | "editor";
+export type Permission = "read" | "write" | "editor" | "render";
 
 export interface PluginManifest {
   file: string;
   name: string;
   description: string;
   permissions: Permission[];
+  /** Free text from the header, shown in Settings > Plugins ("" when missing). */
+  version: string;
+  author: string;
+  license: string;
+  /** An https address, or "". */
+  homepage: string;
+}
+
+/** The files a renderer may reach while it draws one page (see latex/render.ts). */
+export interface RenderSources {
+  read(path: string): Promise<string | null>;
+  exists(path: string): boolean | Promise<boolean>;
+  imageUrl(path: string): Promise<string | null> | string | null;
+}
+
+/** What a renderer plugin gives back for one page. */
+export interface RenderedPage {
+  html: string;
+  title: string;
+  warnings: string[];
+  /** Every notebook file the page used (the host's own record of what it read). */
+  files: string[];
+  /** The plugin's stylesheet and script, for this page only (it is drawn in a sandboxed frame). */
+  css: string;
+  script: string;
+}
+
+/** A plugin's renderer as the app uses it. */
+export interface PluginRenderer {
+  /** The plugin's file and name, for messages. */
+  file: string;
+  name: string;
+  render(path: string, src: RenderSources): Promise<RenderedPage>;
 }
 
 /** What the user approved on this device when turning a plugin on. */
@@ -71,12 +118,20 @@ export interface PluginHostApi {
   notice?(message: string): () => void;
   /** Turn a plugin off in the settings (it was stopped for taking too long). */
   disable?(file: string): void;
+  /** Draw .tex files with `renderer`, or with the built-in renderer again (null). */
+  setLatexRenderer?(renderer: PluginRenderer | null): void;
 }
 
 const CALL_TIMEOUT_MS = 10000;
 /** A command still running after this long is shown as running. */
 const SLOW_MS = 2000;
-const KNOWN: Permission[] = ["read", "write", "editor"];
+const KNOWN: Permission[] = ["read", "write", "editor", "render"];
+/** A renderer's stylesheet; more is refused (it would sit in every page it draws). */
+const MAX_CSS = 8 << 20;
+/** What one page may hold, as the plugin returns it. */
+const MAX_PAGE = 32 << 20;
+/** Warnings one page may show. */
+const MAX_WARNINGS = 200;
 // Limits for text a plugin controls: what the host shows (toasts, the plugin's
 // name and description, command names; longer text is cut) and command ids (a longer
 // one is refused).
@@ -97,6 +152,24 @@ const MAX_IN_FLIGHT = 16;
 const MAX_IN_FLIGHT_CHARS = 16 << 20;
 const MAX_WAITING = 10000;
 
+/** Plugin files larger than this are not installed (the app does not run them either). */
+const MAX_PLUGIN_CHARS = 16 << 20;
+
+/**
+ * The name a picked file is installed under in .cairn/plugins: letters,
+ * digits, ".", "_" and "-" only, ending in .js, at most 100 characters
+ * ("" if nothing is left of it).
+ */
+export function pluginFileName(name: string): string {
+  const base = name
+    .replace(/^.*[\\/]/, "")
+    .replace(/\.js$/i, "")
+    .replace(/[^A-Za-z0-9._-]+/g, "-")
+    .replace(/^[.-]+|[.-]+$/g, "")
+    .slice(0, 96);
+  return base ? `${base}.js` : "";
+}
+
 /** `s` as a string of at most `max` characters, "…" marking a cut. */
 const clip = (s: unknown, max = MAX_TEXT) => {
   const t = String(s);
@@ -111,11 +184,16 @@ export function parseManifest(file: string, source: string): PluginManifest {
   const perms = header("permissions")
     .split(/[\s,]+/)
     .filter((p): p is Permission => (KNOWN as string[]).includes(p));
+  const homepage = header("homepage");
   return {
     file,
     name: clip(header("name") || file.replace(/\.js$/, ""), MAX_NAME),
     description: clip(header("description")),
     permissions: perms,
+    version: clip(header("version"), MAX_NAME),
+    author: clip(header("author"), MAX_NAME),
+    license: clip(header("license"), MAX_NAME),
+    homepage: /^https:\/\/[^\s"'<>]+$/.test(homepage) ? clip(homepage) : "",
   };
 }
 
@@ -141,6 +219,10 @@ export function permissionFor(method: string): Permission | null | undefined {
       return "editor";
     case "ui.toast":
       return null;
+    case "render.read":
+    case "render.exists":
+    case "render.imageUrl":
+      return "render";
     default:
       return undefined; // unknown method
   }
@@ -201,6 +283,31 @@ self.onmessage = async (e) => {
     }
   } else if (m.type === "ping") {
     postMessage({ type: "pong" });
+  } else if (m.type === "render") {
+    // One page to draw: what the renderer reads goes through this run's calls.
+    const run = m.run;
+    const doc = Object.freeze({
+      path: m.path,
+      read: (p) => __call("render.read", String(run), String(p)),
+      exists: (p) => __call("render.exists", String(run), String(p)),
+      imageUrl: (p) => __call("render.imageUrl", String(run), String(p)),
+    });
+    try {
+      if (!__renderer) throw new Error("this plugin has no renderer");
+      const page = await __renderer(doc);
+      const out = page && typeof page === "object" ? page : { html: String(page ?? "") };
+      postMessage({
+        type: "render-done",
+        run,
+        page: {
+          html: String(out.html ?? ""),
+          title: String(out.title ?? ""),
+          warnings: Array.isArray(out.warnings) ? out.warnings.slice(0, ${MAX_WARNINGS}).map((w) => __clip(String(w), ${MAX_TEXT})) : [],
+        },
+      });
+    } catch (err) {
+      postMessage({ type: "render-done", run, error: String(err && err.message || err).slice(0, 1000) });
+    }
   } else if (m.type === "run-command") {
     try {
       await __handlers.get(m.id)?.();
@@ -210,7 +317,19 @@ self.onmessage = async (e) => {
     }
   }
 };
+let __renderer = null;
 const cairn = Object.freeze({
+  latex: Object.freeze({
+    setRenderer(render, options) {
+      if (typeof render !== "function") throw new Error("setRenderer needs a function");
+      const css = String((options && options.css) ?? "");
+      const script = String((options && options.script) ?? "");
+      if (css.length > ${MAX_CSS}) throw new Error("a renderer's css can have at most ${MAX_CSS} characters");
+      if (script.length > ${MAX_CSS}) throw new Error("a renderer's script can have at most ${MAX_CSS} characters");
+      __renderer = render;
+      postMessage({ type: "set-renderer", kind: "latex", css, script });
+    },
+  }),
   commands: Object.freeze({
     register(id, name, handler) {
       id = String(id);
@@ -232,6 +351,7 @@ const cairn = Object.freeze({
   ui: Object.freeze({ toast: (message) => __call("ui.toast", __clip(String(message), ${MAX_TEXT})) }),
 });
 self.cairn = cairn;
+self.texnotes = cairn;
 `;
 
 interface Running {
@@ -255,6 +375,20 @@ interface Running {
   answered: boolean;
   startError: boolean;
   heartbeat?: ReturnType<typeof setInterval>;
+  /** Its .tex renderer, once it set one. */
+  renderer?: PluginRenderer;
+  /** Pages it is drawing, by run id: the files they may read and what they read. */
+  renders: Map<number, PendingRender>;
+}
+
+interface PendingRender {
+  src: RenderSources;
+  files: Set<string>;
+  css: string;
+  script: string;
+  resolve(page: RenderedPage): void;
+  reject(e: Error): void;
+  timer: ReturnType<typeof setTimeout>;
 }
 
 export class PluginHost {
@@ -272,6 +406,8 @@ export class PluginHost {
    * on again (turnedOn()), a sync() is called without them, or stopAll().
    */
   private timedOut = new Set<string>();
+  /** Plugins that set a .tex renderer, in the order they did: the last one draws. */
+  private renderers: string[] = [];
 
   constructor(private api: PluginHostApi) {}
 
@@ -305,6 +441,26 @@ export class PluginHost {
       out.push({ ...manifest, hash, approved: isApproved(approvals[f], hash, manifest.permissions) });
     }
     return out;
+  }
+
+  /**
+   * Copy a plugin file the user picked into .cairn/plugins, as `file` (see
+   * pluginFileName). It is off until the user turns it on (a file replaced
+   * this way needs turning on again: its approval no longer matches).
+   */
+  async install(file: string, source: string): Promise<void> {
+    if (source.length > MAX_PLUGIN_CHARS) throw new Error(`a plugin file can be at most ${MAX_PLUGIN_CHARS >> 20} MB`);
+    if (pluginFileName(file) !== file) throw new Error(`"${file}" is not a plugin file name`);
+    this.stop(file);
+    await backend.writeConfig(`plugins/${file}`, source);
+  }
+
+  /** Delete a plugin's file (the caller turns it off first). */
+  async remove(file: string): Promise<void> {
+    if (pluginFileName(file) !== file) throw new Error(`"${file}" is not a plugin file name`);
+    this.stop(file);
+    await backend.setPluginApproval(file, null).catch(() => {});
+    await backend.trashConfig(`plugins/${file}`);
   }
 
   /** The user turned a plugin on after seeing `p`: approve that file and those permissions on this device. */
@@ -360,11 +516,27 @@ export class PluginHost {
     if (!r) return;
     for (const t of r.timers.values()) clearTimeout(t);
     for (const close of r.notices.values()) close();
+    for (const p of r.renders.values()) {
+      clearTimeout(p.timer);
+      p.reject(new Error(`${r.manifest.name} was stopped.`));
+    }
+    r.renders.clear();
     clearInterval(r.heartbeat);
     r.worker.terminate();
     URL.revokeObjectURL(r.url);
     commands.unregister(r.commandIds);
     this.running.delete(file);
+    if (this.renderers.includes(file)) {
+      const wasDrawing = this.renderers.at(-1) === file;
+      this.renderers = this.renderers.filter((f) => f !== file);
+      if (wasDrawing) this.api.setLatexRenderer?.(this.currentRenderer());
+    }
+  }
+
+  /** The renderer that draws .tex files now: the last one set by a running plugin. */
+  private currentRenderer(): PluginRenderer | null {
+    const file = this.renderers.at(-1);
+    return (file && this.running.get(file)?.renderer) || null;
   }
 
   /** Start one plugin if `approval` covers its file. Returns false if it does not. */
@@ -398,7 +570,7 @@ export class PluginHost {
       this.api.toast(`Plugin ${manifest.name} could not start: ${errorMessage(e)}`, "error");
       return true;
     }
-    const running: Running = { manifest, worker, url, commandIds: new Set(), tooManyCommands: false, timers: new Map(), notices: new Map(), windowStart: 0, messages: 0, unanswered: 0, answered: false, startError: false };
+    const running: Running = { manifest, worker, url, commandIds: new Set(), tooManyCommands: false, timers: new Map(), notices: new Map(), windowStart: 0, messages: 0, unanswered: 0, answered: false, startError: false, renders: new Map() };
     this.running.set(file, running);
     const current = () => this.running.get(file) === running;
     // Its name in the palette and in toasts, with the file name while another running plugin has the same name.
@@ -424,7 +596,19 @@ export class PluginHost {
         running.messages = 0;
       }
       if (++running.messages > MAX_MESSAGES_PER_S) return kill(`Plugin ${label()} sent too many messages and was stopped.`);
-      const m = e.data as { type: string; id: string | number; run?: number; name?: string; method?: string; args?: unknown[]; error?: string };
+      const m = e.data as {
+        type: string;
+        id: string | number;
+        run?: number;
+        name?: string;
+        method?: string;
+        args?: unknown[];
+        error?: string;
+        kind?: string;
+        css?: string;
+        script?: string;
+        page?: { html?: unknown; title?: unknown; warnings?: unknown };
+      };
       if (m.type === "register-command") {
         // A longer id is refused (the bootstrap throws), not cut, so two ids cannot become one.
         const id = String(m.id);
@@ -467,6 +651,41 @@ export class PluginHost {
             },
           },
         ]);
+      } else if (m.type === "set-renderer") {
+        if (m.kind !== "latex") return;
+        if (!manifest.permissions.includes("render")) {
+          this.api.toast(`${label()} does not have the "render" permission, so it cannot draw .tex files.`, "error");
+          return;
+        }
+        const css = String(m.css ?? "");
+        const script = String(m.script ?? "");
+        if (css.length > MAX_CSS || script.length > MAX_CSS) return;
+        running.renderer = {
+          file,
+          get name() {
+            return label();
+          },
+          render: (path, src) => this.render(running, label, kill, path, src, css, script),
+        };
+        this.renderers = [...this.renderers.filter((f) => f !== file), file];
+        this.api.setLatexRenderer?.(running.renderer);
+      } else if (m.type === "render-done") {
+        const p = running.renders.get(Number(m.run));
+        if (!p) return;
+        running.renders.delete(Number(m.run));
+        clearTimeout(p.timer);
+        if (m.error) return p.reject(new Error(clip(m.error, 1000)));
+        const page = m.page ?? {};
+        const html = String(page.html ?? "");
+        if (html.length > MAX_PAGE) return p.reject(new Error(`${label()} gave back a page larger than ${MAX_PAGE >> 20} MB.`));
+        p.resolve({
+          html,
+          title: clip(page.title ?? "", MAX_TEXT),
+          warnings: Array.isArray(page.warnings) ? page.warnings.slice(0, MAX_WARNINGS).map((w) => clip(w)) : [],
+          files: [...p.files],
+          css: p.css,
+          script: p.script,
+        });
       } else if (m.type === "pong") {
         running.unanswered = 0;
         running.answered = true;
@@ -478,7 +697,7 @@ export class PluginHost {
         if (m.error) this.api.toast(`Plugin ${label()}: ${clip(m.error)}`, "error");
       } else if (m.type === "call") {
         try {
-          const value = await this.handle({ ...manifest, name: label() }, m.method ?? "", m.args ?? []);
+          const value = await this.handle({ ...manifest, name: label() }, m.method ?? "", m.args ?? [], running.renders);
           worker.postMessage({ type: "result", id: m.id, value });
         } catch (err) {
           worker.postMessage({ type: "result", id: m.id, error: errorMessage(err) });
@@ -501,8 +720,24 @@ export class PluginHost {
     return true;
   }
 
+  /** Ask plugin `running` to draw `path`; it may read through `src` until it answers. */
+  private render(running: Running, label: () => string, kill: (m: string) => void, path: string, src: RenderSources, css: string, script: string): Promise<RenderedPage> {
+    if (this.running.get(running.manifest.file) !== running) return Promise.reject(new Error(`${label()} is not running.`));
+    const run = ++this.runs;
+    return new Promise<RenderedPage>((resolve, reject) => {
+      // A page that never comes back stops the plugin, like a command that never finishes.
+      const timer = setTimeout(() => {
+        running.renders.delete(run);
+        reject(new Error(`${label()} took too long to draw ${path}.`));
+        kill(`Plugin ${label()} took too long to draw a page and was stopped.`);
+      }, CALL_TIMEOUT_MS * 3);
+      running.renders.set(run, { src, files: new Set([path]), css, script, resolve, reject, timer });
+      running.worker.postMessage({ type: "render", run, path });
+    });
+  }
+
   /** Answer one API call from a plugin, enforcing its permissions. */
-  async handle(manifest: PluginManifest, method: string, args: unknown[]): Promise<unknown> {
+  async handle(manifest: PluginManifest, method: string, args: unknown[], renders?: Map<number, PendingRender>): Promise<unknown> {
     const need = permissionFor(method);
     if (need === undefined) throw new Error(`unknown API ${method}`);
     if (need && !manifest.permissions.includes(need)) {
@@ -538,6 +773,18 @@ export class PluginHost {
         return this.api.getSelection();
       case "editor.replaceSelection":
         return this.api.replaceSelection(str(0));
+      case "render.read":
+      case "render.exists":
+      case "render.imageUrl": {
+        // Only while that page is being drawn, and only through what the page may reach.
+        const p = renders?.get(Number(str(0)));
+        if (!p) throw new Error("files can only be read while a page is being drawn");
+        const path = str(1);
+        if (method === "render.exists") return await p.src.exists(path);
+        const value = method === "render.read" ? await p.src.read(path) : await p.src.imageUrl(path);
+        if (value != null) p.files.add(path);
+        return value;
+      }
     }
     return null;
   }

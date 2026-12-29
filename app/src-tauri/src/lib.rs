@@ -6,6 +6,7 @@ mod config;
 mod github;
 #[cfg(any(windows, test))]
 mod held;
+mod plugin_page;
 mod protocol;
 #[cfg(target_os = "android")]
 mod android;
@@ -70,17 +71,21 @@ fn navigation_guard<R: tauri::Runtime>() -> tauri::plugin::TauriPlugin<R> {
 
 /// True for the URLs the app's own pages are served from: Tauri's asset
 /// protocol (`tauri://localhost`, or `http://tauri.localhost` on Windows and
-/// Android) and, in development, the dev server.
+/// Android) and, in development, the dev server. Also the empty page that a
+/// plugin's page is drawn in (plugin_page.rs): the guard sees the frames'
+/// navigations too, and that page is the only one a frame may load.
 fn is_app_url(url: &tauri::Url, dev_url: Option<&tauri::Url>) -> bool {
     if dev_url.is_some_and(|dev| dev.origin() == url.origin()) {
         return true;
     }
-    let ours = if cfg!(any(windows, target_os = "android")) {
-        matches!(url.scheme(), "http" | "https") && url.host_str() == Some("tauri.localhost")
-    } else {
-        url.scheme() == "tauri" && url.host_str() == Some("localhost")
+    let host = |scheme: &str| {
+        if cfg!(any(windows, target_os = "android")) {
+            matches!(url.scheme(), "http" | "https") && url.host_str() == Some(&format!("{scheme}.localhost"))
+        } else {
+            url.scheme() == scheme && url.host_str() == Some("localhost")
+        }
     };
-    ours && url.port().is_none()
+    (host("tauri") || (host(plugin_page::SCHEME) && url.path() == "/")) && url.port().is_none()
 }
 
 /// A SIGTERM to the app's process (`kill`, `killall`, `pkill`) would end it at
@@ -129,7 +134,8 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(navigation_guard())
-        .register_asynchronous_uri_scheme_protocol("vault", protocol::handle);
+        .register_asynchronous_uri_scheme_protocol("vault", protocol::handle)
+        .register_uri_scheme_protocol(plugin_page::SCHEME, plugin_page::handle);
     #[cfg(target_os = "android")]
     let builder = builder.plugin(android::init()).plugin(android::init_local_network());
     builder
@@ -249,6 +255,25 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
+    /// The window and its frames may load the app's own pages and the empty
+    /// page plugins' pages are drawn in (plugin_page.rs), nothing else.
+    #[test]
+    fn only_the_apps_pages_and_the_plugin_page_are_loaded() {
+        let ok = |u: &str| super::is_app_url(&tauri::Url::parse(u).unwrap(), None);
+        if cfg!(any(windows, target_os = "android")) {
+            assert!(ok("http://tauri.localhost/index.html"));
+            assert!(ok("http://plugin-page.localhost/"));
+            assert!(!ok("http://plugin-page.localhost/other"));
+        } else {
+            assert!(ok("tauri://localhost/index.html"));
+            assert!(ok("plugin-page://localhost/"));
+            assert!(!ok("plugin-page://localhost/other"));
+            assert!(!ok("plugin-page://elsewhere/"));
+        }
+        assert!(!ok("https://example.org/"));
+        assert!(!ok("vault://localhost/a.png"));
+    }
+
     /// A guard of the window settings in tauri.conf.json, not a test of what
     /// they do. Without both keys a 1280x820 window on a 1920x1080 screen at
     /// 125% opens with its bottom under the Windows taskbar: `preventOverflow`

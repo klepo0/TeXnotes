@@ -10,7 +10,7 @@
   import { modal } from "../modal";
   import { isMobile } from "../platform";
   import Icon from "./Icon.svelte";
-  import type { PluginInfo } from "../plugins";
+  import { pluginFileName, type PluginInfo } from "../plugins";
   import { errorMessage, type GithubRepository } from "../types";
   import { keepPick, publicWarning } from "../githubPick";
   import { CORE_PLUGINS } from "../corePlugins";
@@ -22,6 +22,7 @@
     read: "read all notes",
     write: "create and change notes",
     editor: "read and replace the selected text",
+    render: "draw .tex files, reading the files each page uses",
   };
   let pluginList = $state<PluginInfo[]>([]);
   // The zoom keys (zoomHotkeysEnabled in tauri.conf.json); Android has none.
@@ -69,6 +70,54 @@
     // Turned off here: it needs approving again before it runs on this device.
     if (!on) await app.plugins.revoke(p.file).catch((e) => console.warn("plugin approval not removed", e));
   }
+
+  // ----- installing and removing plugin files -----
+  let pluginPicker: HTMLInputElement | undefined = $state();
+
+  async function installPicked(e: Event) {
+    const input = e.currentTarget as HTMLInputElement;
+    const picked = input.files?.[0];
+    input.value = "";
+    if (!picked) return;
+    const file = pluginFileName(picked.name);
+    if (!file) return app.toast(`"${picked.name}" is not a plugin file.`, "error");
+    try {
+      if (picked.size > 16 << 20) throw new Error("a plugin file can be at most 16 MB");
+      const source = await picked.text();
+      const old = pluginList.find((p) => p.file === file);
+      if (old) {
+        const ok = await app.confirm({
+          title: `Replace ${old.name}?`,
+          message: `A plugin named ${file} is already in this notebook. Replacing it turns it off until you turn it on again.`,
+          okLabel: "Replace",
+        });
+        if (!ok) return;
+      }
+      await app.plugins.install(file, source);
+      await refreshPlugins();
+      const added = pluginList.find((p) => p.file === file);
+      app.toast(`Installed ${added?.name ?? file}. Turn it on below to use it.`);
+    } catch (err) {
+      app.toast(`Could not install ${picked.name}: ${errorMessage(err)}`, "error");
+    }
+  }
+
+  async function removePlugin(p: PluginInfo) {
+    const ok = await app.confirm({ title: `Remove ${p.name}?`, message: `This deletes ${p.file} from .cairn/plugins in this notebook.`, okLabel: "Remove", danger: true });
+    if (!ok) return;
+    const list = s.plugins.filter((f) => f !== p.file);
+    if (list.length !== s.plugins.length) set("plugins", list);
+    try {
+      await app.plugins.remove(p.file);
+    } catch (err) {
+      app.toast(`Could not remove ${p.name}: ${errorMessage(err)}`, "error");
+    }
+    await refreshPlugins();
+  }
+
+  /** "Version 1.2 · by Someone · MIT" from what the plugin's header says. */
+  const pluginMeta = (p: PluginInfo) =>
+    [p.version && `Version ${p.version}`, p.author && `by ${p.author}`, p.license && `Licence: ${p.license}`].filter(Boolean).join(" · ");
 
   async function reloadPlugins() {
     app.plugins.stopAll();
@@ -785,8 +834,14 @@
               <!-- The file name too: @name is free text, and two plugins can have the same one. -->
               <b>{p.name}</b> <span class="file" data-testid="plugin-file">{p.file}</span>
               {#if p.description}<p>{p.description}</p>{/if}
+              {#if pluginMeta(p) || p.homepage}
+                <p class="muted" data-testid="plugin-meta">
+                  {pluginMeta(p)}{#if p.homepage}{pluginMeta(p) ? " · " : ""}<a href={p.homepage} onclick={(e) => (e.preventDefault(), app.openUrl(p.homepage))}>Home page</a>{/if}
+                </p>
+              {/if}
               <p>{p.permissions.length ? `Can ${p.permissions.map((x) => PERMISSION_TEXT[x]).join(", ")}.` : "Needs no permissions."}</p>
               {#if s.plugins.includes(p.file) && !p.approved}<p data-testid="plugin-not-approved">Off on this device until you turn it on.</p>{/if}
+              <button class="btn" aria-label="Remove {p.name}" onclick={() => removePlugin(p)} data-testid="plugin-remove">Remove</button>
             </div>
             <input
               type="checkbox"
@@ -797,9 +852,13 @@
             />
           </div>
         {:else}
-          <p class="muted">No plugins found. Put <code>.js</code> files into <code>.cairn/plugins/</code> and press Reload.</p>
+          <p class="muted">No plugins yet. Install a plugin file, or put <code>.js</code> files into <code>.cairn/plugins/</code> and press Reload.</p>
         {/each}
-        <button class="btn" onclick={reloadPlugins} data-testid="plugins-reload">Reload plugins</button>
+        <div class="plugin-actions">
+          <button class="btn" onclick={() => pluginPicker?.click()} data-testid="plugins-install">Install from file…</button>
+          <button class="btn" onclick={reloadPlugins} data-testid="plugins-reload">Reload plugins</button>
+        </div>
+        <input type="file" accept=".js,text/javascript" hidden bind:this={pluginPicker} onchange={installPicked} data-testid="plugins-install-input" />
       {:else}
         <h3>Hotkeys</h3>
         <input class="text-input" placeholder="Filter commands" aria-label="Filter commands" bind:value={hotkeyFilter} />
@@ -1162,5 +1221,10 @@
     border-color: var(--accent);
     color: var(--accent);
     padding-right: 7px;
+  }
+  .plugin-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
   }
 </style>
