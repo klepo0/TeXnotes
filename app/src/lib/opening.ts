@@ -1,15 +1,16 @@
 // Where a vault file opens when the user opens it (file tree, quick switcher,
-// search, a link): notes and images in a tab of their own, other files in the
+// search, a link): notes, images and LaTeX files in a tab of their own, other files in the
 // system's default app on the desktop. Android cannot hand files to other
 // apps yet.
 
-import { isImage, isMarkdown } from "./paths";
+import { isImage, isLatex, isMarkdown } from "./paths";
 
-export type OpenTarget = "note" | "image" | "default-app" | "unavailable";
+export type OpenTarget = "note" | "image" | "tex" | "default-app" | "unavailable";
 
 export function openTarget(path: string, mobile: boolean): OpenTarget {
   if (isMarkdown(path)) return "note";
   if (isImage(path)) return "image";
+  if (isLatex(path)) return "tex";
   return mobile ? "unavailable" : "default-app";
 }
 

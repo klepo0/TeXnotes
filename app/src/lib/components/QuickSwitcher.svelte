@@ -3,7 +3,7 @@
   import { closeOnBack } from "../back";
   import fuzzysort from "fuzzysort";
   import { app } from "../app.svelte";
-  import { displayName, isImage, isMarkdown, parent } from "../paths";
+  import { displayName, isImage, isLatex, isMarkdown, parent } from "../paths";
   import { modal } from "../modal";
   import { switcherStep } from "../overlayKeys";
 
@@ -14,9 +14,9 @@
 
   // `where` is the path, matched too; an alias row matches by the alias only.
   type Item = { key: string; path: string; name: string; where: string; mtime: number; alias?: string };
-  // Notes and images (they open in a tab). Prepared once per open; fuzzysort caches the preparation.
+  // Notes, images and LaTeX files (they open in a tab). Prepared once per open; fuzzysort caches the preparation.
   const files: Item[] = app.entries
-    .filter((e) => e.kind === "file" && (isMarkdown(e.path) || isImage(e.path)))
+    .filter((e) => e.kind === "file" && (isMarkdown(e.path) || isImage(e.path) || isLatex(e.path)))
     .map((e) => ({ key: e.path, path: e.path, name: displayName(e.path), where: e.path, mtime: e.mtime }));
   // A note is found by its aliases too, each on a row of its own, as in Obsidian.
   const byPath = new Map(files.map((f) => [f.path, f]));

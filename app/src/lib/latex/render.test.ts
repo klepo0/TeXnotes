@@ -1,0 +1,110 @@
+import { describe, expect, it } from "vitest";
+import { findImage, isLatex, joinSources, renderLatexUnsafe, type LatexSources } from "./render";
+
+/** A made-up notebook: path -> text. */
+function notebook(files: Record<string, string>): LatexSources & { reads: string[] } {
+  const reads: string[] = [];
+  return {
+    reads,
+    read: async (p) => {
+      reads.push(p);
+      return files[p] ?? null;
+    },
+    exists: (p) => p in files,
+    imageUrl: (p) => `vault://localhost/${p}`,
+  };
+}
+
+const paper = String.raw`\documentclass{amsart}
+\usepackage{amsthm,toymacros}
+\newtheorem{theorem}{Theorem}[section]
+\title{Heat flow on a toy surface}
+\begin{document}
+\maketitle
+\section{Introduction}\label{sec:intro}
+% \input{sections/old}
+\input{sections/main}
+By Theorem~\ref{thm:main} and \cite{evans}, see Section~\ref{sec:intro}.
+\includegraphics[width=0.5\textwidth]{figures/flow}
+\bibliographystyle{plain}
+\bibliography{refs}
+\end{document}
+`;
+
+const files = {
+  "Papers/heat.tex": paper,
+  "Papers/sections/main.tex": String.raw`\begin{theorem}[Convergence]\label{thm:main}
+If $M$ is compact, then $u(t) \to \bar u$ in $\R$.
+\end{theorem}
+\begin{proof}Multiply by $u$.\end{proof}`,
+  "Papers/sections/old.tex": "OLD TEXT",
+  "Papers/toymacros.sty": String.raw`\ProvidesPackage{toymacros}
+\newcommand{\R}{\mathbb{R}}
+\def\@internal{x}`,
+  "Papers/heat.bbl": String.raw`\begin{thebibliography}{1}
+\bibitem{evans} A. N. Author, \emph{Toy equations}, 2010.
+\end{thebibliography}`,
+  "Papers/figures/flow.png": "",
+};
+
+describe("LaTeX files", () => {
+  it("knows .tex files", () => {
+    expect(isLatex("a/Paper.TEX")).toBe(true);
+    expect(isLatex("a/notes.tmd")).toBe(false);
+    expect(isLatex("tex")).toBe(false);
+  });
+
+  it("draws a paper: title, numbered sections and theorems, references, proof", async () => {
+    const page = await renderLatexUnsafe("Papers/heat.tex", notebook(files));
+    expect(page.title).toBe("Heat flow on a toy surface");
+    expect(page.html).toContain('<span class="secnum">1</span>Introduction');
+    expect(page.html).toContain("Theorem 1.1");
+    expect(page.html).toMatch(/<a class="ref" href="#[^"]+" data-label="thm:main">1\.1<\/a>/);
+    expect(page.html).toContain('class="proof"');
+    expect(page.html).toContain('class="katex"');
+    expect(page.warnings).toEqual([]);
+  });
+
+  it("puts \\input files and the author's .sty in place, not commented-out ones", async () => {
+    const nb = notebook(files);
+    const page = await renderLatexUnsafe("Papers/heat.tex", nb);
+    expect(page.files).toEqual(["Papers/heat.tex", "Papers/sections/main.tex", "Papers/toymacros.sty", "Papers/heat.bbl"]);
+    expect(page.html).not.toContain("OLD TEXT");
+    // \R from the .sty reached KaTeX: no red error box.
+    expect(page.html).not.toContain("math-error");
+    expect(page.html).not.toContain("ProvidesPackage");
+  });
+
+  it("puts the .bbl in place of \\bibliography", async () => {
+    const page = await renderLatexUnsafe("Papers/heat.tex", notebook(files));
+    expect(page.html).toContain('class="bibliography"');
+    expect(page.html).toMatch(/<span class="cite">\[<a href="#[^"]+">1<\/a>\]<\/span>/);
+  });
+
+  it("shows images of the notebook, found without their extension", async () => {
+    const page = await renderLatexUnsafe("Papers/heat.tex", notebook(files));
+    expect(page.html).toContain('src="vault://localhost/Papers/figures/flow.png"');
+    expect(page.html).toContain('style="width:50%"');
+    expect(findImage("Papers", "figures/flow.pdf", (p) => p in files)).toBe("Papers/figures/flow.png");
+    expect(findImage("Papers", "../../outside", () => true)).toBeNull();
+  });
+
+  it("does not \\input in a loop, and says which files are missing", async () => {
+    const nb = notebook({ "a.tex": String.raw`\input{b}\input{gone}`, "b.tex": String.raw`B\input{a}` });
+    const joined = await joinSources("a.tex", nb);
+    expect(joined.text).toBe("B");
+    expect(joined.warnings.some((w) => w.includes('"gone"'))).toBe(true);
+    expect(joined.warnings.some((w) => w.includes("loops"))).toBe(true);
+  });
+
+  it("keeps \\input inside the notebook", async () => {
+    const joined = await joinSources("a/main.tex", notebook({ "a/main.tex": String.raw`\input{../../x}`, x: "X" }));
+    expect(joined.text).toBe("");
+  });
+
+  it("does not take \\includegraphics for \\include", async () => {
+    const joined = await joinSources("m.tex", notebook({ "m.tex": String.raw`\includegraphics{p}` }));
+    expect(joined.text).toBe(String.raw`\includegraphics{p}`);
+    expect(joined.warnings).toEqual([]);
+  });
+});
