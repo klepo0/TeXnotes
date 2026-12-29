@@ -46,6 +46,8 @@ interface SyncState {
   lastPulled: number;
   lastPushed: number;
   skipped: { path: string; reason: string }[];
+  /** Made anew by each connect: a sync saves only over the connection it started with. */
+  id?: string;
 }
 
 const API = "https://api.github.com";
@@ -256,7 +258,20 @@ export class GitHubSync {
   }
 
   /** Check the repository and token; the branch to sync (the default when `branch` is empty). */
+  /** Connect to a repository (in place of any other). Waits for a sync of this notebook in any tab to end first. */
   async setup(url: string, token: string, branch: string, device: string): Promise<SyncStatus> {
+    let st!: SyncStatus;
+    await exclusive(this.lockName(), async () => {
+      st = await this.connect(url, token, branch, device);
+    });
+    return st;
+  }
+
+  private lockName() {
+    return `texnotes-sync:${this.vault.name}`;
+  }
+
+  private async connect(url: string, token: string, branch: string, device: string): Promise<SyncStatus> {
     this.cancelled = false;
     const { owner, repo } = parseRepoUrl(url);
     token = token.trim();
@@ -267,6 +282,7 @@ export class GitHubSync {
     if (r.data.permissions && r.data.permissions.push === false) throw new SyncError("the token may only read this repository. Give it read and write access to the repository's contents");
     const b = branch.trim() || r.data.default_branch || "main";
     this.state = {
+      id: crypto.randomUUID(),
       settings: { owner, repo, branch: b, token, device: device.trim() || "iPhone" },
       head: null,
       tree: {},
@@ -282,12 +298,15 @@ export class GitHubSync {
     return this.status();
   }
 
+  /** Forget the repository and token. Done only once no sync of this notebook runs in any tab, so none can save them again. */
   async disconnect(): Promise<SyncStatus> {
     this.cancelled = true;
     await this.running?.catch(() => {});
-    this.state = null;
-    this.state_ = "off";
-    await kvSet(this.key(), undefined);
+    await exclusive(this.lockName(), async () => {
+      this.state = null;
+      this.state_ = "off";
+      await kvSet(this.key(), undefined);
+    });
     this.cancelled = false;
     const st = this.status();
     this.onStatus(st);
@@ -309,7 +328,7 @@ export class GitHubSync {
       // One sync of a notebook at a time, across every tab that has it open.
       // Each starts from what the last one left: its saved state and the
       // notebook as stored, not this tab's copies of them.
-      await exclusive(`texnotes-sync:${this.vault.name}`, async () => {
+      await exclusive(this.lockName(), async () => {
         try {
           this.state = (await kvGet<SyncState>(this.key())) ?? null;
           if (!this.state) return;
@@ -325,7 +344,10 @@ export class GitHubSync {
           }
         } finally {
           this.blobs.clear();
-          await this.save().catch(() => {});
+          // Saved only over the connection it started with (also without Web Locks, as a second guard).
+          const now = await kvGet<SyncState>(this.key()).catch(() => undefined);
+          if (now && this.state && now.id === this.state.id) await this.save().catch(() => {});
+          else this.state = now ?? null;
         }
       });
       if (!this.state) this.state_ = "off";

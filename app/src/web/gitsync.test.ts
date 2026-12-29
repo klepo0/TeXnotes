@@ -142,6 +142,59 @@ describe("web sync with GitHub", () => {
     expect(gh.requests.filter((r) => r.startsWith("PATCH"))).toHaveLength(1);
   });
 
+  it("stays disconnected (or on the new repository) when another tab was syncing", async () => {
+    await gh.commitFiles({ "a.tmd": "a\n" });
+    const one = await device("iPhone");
+    await one.s.sync();
+    await one.v.createNote("b.tmd", "b\n");
+    // GitHub answers slowly while the first tab syncs.
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const fetch = gh.fetch;
+    let held = false;
+    globalThis.fetch = (async (...args: Parameters<typeof fetch>) => {
+      if (!held) {
+        held = true;
+        await gate;
+      }
+      return fetch(...args);
+    }) as typeof globalThis.fetch;
+    const syncing = one.s.sync();
+    const two = new GitHubSync(await WebVault.open(one.v.name));
+    await two.load();
+    let disconnected = false;
+    const off = two.disconnect().then(() => (disconnected = true));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(disconnected).toBe(false);
+    release();
+    await Promise.all([syncing, off]);
+    const again = new GitHubSync(await WebVault.open(one.v.name));
+    await again.load();
+    expect(again.configured).toBe(false);
+    expect((await one.s.sync()).configured).toBe(false);
+
+    // Connecting another repository while a sync runs: the sync does not put the old one back.
+    await again.setup("https://github.com/me/notes", "token", "", "iPhone");
+    held = false;
+    const gate2 = new Promise<void>((r) => (release = r));
+    globalThis.fetch = (async (...args: Parameters<typeof fetch>) => {
+      if (!held) {
+        held = true;
+        await gate2;
+      }
+      return fetch(...args);
+    }) as typeof globalThis.fetch;
+    const s2 = again.sync();
+    const three = new GitHubSync(again["vault"]);
+    await three.load();
+    const moved = three.setup("https://github.com/me/notes", "token2", "", "iPad");
+    release();
+    await Promise.all([s2, moved]);
+    const last = new GitHubSync(await WebVault.open(one.v.name));
+    await last.load();
+    expect(last.status().device).toBe("iPad");
+  });
+
   it("refuses to empty the repository when the notebook looks empty", async () => {
     await gh.commitFiles({ "a.tmd": "a\n" });
     const a = await device("iPhone");
