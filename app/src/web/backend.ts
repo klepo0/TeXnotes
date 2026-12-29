@@ -77,6 +77,7 @@ async function openNotebook(name: string): Promise<VaultInfo> {
   if (!(await getNotebook(name))) throw coreError("notFound", name);
   if (syncTimer) clearTimeout(syncTimer);
   sync?.cancel();
+  vault?.close();
   const v = await WebVault.open(name);
   v.onChange = (changes, bySync) => {
     if (bySync) for (const cb of listeners.sync) cb(v.name, changes);

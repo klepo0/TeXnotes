@@ -513,6 +513,15 @@ export class GitHubSync {
         throw new SyncError("the notebook looks empty, so nothing was synced. If you deleted every note on purpose, add a note and sync again");
       const next = await this.merge(base, ours, theirs, conflicts);
       pulled += await this.apply(ours, next, conflicts);
+      // The notebook has taken the branch as it is now: that is what both
+      // sides share from here on. A retry (or the next sync) compares with
+      // it, so what was just pulled is not taken for an edit made here, and
+      // what this device has not sent yet still is.
+      if (remote.sha) {
+        st.head = remote.sha;
+        st.tree = theirs;
+        await this.save();
+      }
       if (Object.keys(next).length === Object.keys(theirs).length && Object.keys(next).every((p) => sameEntry(next[p], theirs[p]))) {
         st.head = remote.sha;
         st.tree = theirs;

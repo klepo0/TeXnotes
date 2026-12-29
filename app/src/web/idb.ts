@@ -84,14 +84,54 @@ export async function loadEntries(nb: string): Promise<StoredEntry[]> {
   return result(d.transaction("files").objectStore("files").getAll(range) as IDBRequest<StoredEntry[]>);
 }
 
-/** Write and delete entries in one transaction: all or nothing. */
-export async function commit(put: StoredEntry[], del: { nb: string; path: string }[] = []): Promise<void> {
+/** What an entry must be for a write to go ahead: a file with this blob id, or (null) nothing at all. */
+export interface Expect {
+  path: string;
+  oid: string | null;
+}
+
+/**
+ * Write and delete entries in one transaction: all or nothing. Each of
+ * `expect` is checked in the same transaction, so another tab's save in
+ * between is never overwritten: the result is then the first path that is
+ * not as expected, and nothing is written.
+ */
+export async function commit(nb: string, put: StoredEntry[], del: string[] = [], expect: Expect[] = []): Promise<string | null> {
   const d = await db();
   const tx = d.transaction("files", "readwrite");
   const s = tx.objectStore("files");
-  for (const x of del) s.delete([x.nb, x.path]);
-  for (const e of put) s.put(e);
-  await done(tx);
+  let failed: string | null = null;
+  let left = expect.length;
+  const write = () => {
+    for (const p of del) s.delete([nb, p]);
+    for (const e of put) s.put(e);
+  };
+  if (!left) write();
+  for (const x of expect) {
+    const req = s.get([nb, x.path]) as IDBRequest<StoredEntry | undefined>;
+    req.onsuccess = () => {
+      const e = req.result;
+      const ok = x.oid === null ? !e : e?.kind === "file" && e.oid === x.oid;
+      if (!ok && failed === null) failed = x.path;
+      if (--left === 0) {
+        if (failed === null) write();
+        else tx.abort();
+      }
+    };
+  }
+  try {
+    await done(tx);
+  } catch (e) {
+    if (failed !== null) return failed;
+    throw e;
+  }
+  return failed;
+}
+
+/** One stored entry, as it is now. */
+export async function loadEntry(nb: string, path: string): Promise<StoredEntry | undefined> {
+  const d = await db();
+  return result(d.transaction("files").objectStore("files").get([nb, path]) as IDBRequest<StoredEntry | undefined>);
 }
 
 export async function kvGet<T>(key: string): Promise<T | undefined> {

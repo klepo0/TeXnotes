@@ -6,7 +6,7 @@
 import { LinkIndex, linkKeyForFile, linkKeyForTarget } from "../lib/links";
 import { extension, fileName, isHidden, isInside, isMarkdown, isSameOrInside, isTexmark, join, parent, rebase, resolveRelative, stem } from "../lib/paths";
 import type { Backlinks, Change, CoreError, FileStat, GraphData, NoteAliases, NoteInfo, OutgoingLink, SearchHit, TagCount, LinkKind, WriteResult } from "../lib/types";
-import { commit, loadEntries, type StoredEntry } from "./idb";
+import { commit, loadEntries, loadEntry, type Expect, type StoredEntry } from "./idb";
 import { lineContext, parseNote, type Link, type ParsedNote } from "./parse";
 import { prepareDoc, search, type SearchDoc } from "./search";
 
@@ -61,6 +61,11 @@ interface NoteRecord {
   doc: SearchDoc;
 }
 
+/** The files of `entries` as they must still be stored. */
+function asStored(entries: Entry[]): Expect[] {
+  return entries.filter((e) => e.kind === "file").map((e) => ({ path: e.path, oid: e.oid! }));
+}
+
 export class WebVault {
   private entries = new Map<string, Entry>();
   private notes = new Map<string, NoteRecord>();
@@ -68,7 +73,16 @@ export class WebVault {
   /** Notified of every change, made here or by sync. */
   onChange: (changes: Change[], bySync: boolean) => void = () => {};
 
+  /** Tells this notebook's other tabs what changed, so their copies stay current. */
+  private channel: BroadcastChannel | null = null;
+
   private constructor(readonly name: string) {}
+
+  /** Stop listening to other tabs (the notebook was closed here). */
+  close() {
+    this.channel?.close();
+    this.channel = null;
+  }
 
   static async open(name: string): Promise<WebVault> {
     const v = new WebVault(name);
@@ -83,7 +97,13 @@ export class WebVault {
       v.entries.set(e.path, e);
       if (e.kind === "file" && isMarkdown(e.path) && !isHidden(e.path)) v.indexNote(e);
     }
-    if (fixes.length) await commit(fixes);
+    if (fixes.length) await commit(name, fixes);
+    if (typeof BroadcastChannel !== "undefined") {
+      v.channel = new BroadcastChannel("texnotes-web");
+      v.channel.onmessage = (m: MessageEvent<{ nb: string; paths: string[] }>) => {
+        if (m.data?.nb === name) void v.refresh(m.data.paths);
+      };
+    }
     return v;
   }
 
@@ -183,14 +203,27 @@ export class WebVault {
     }
   }
 
-  private async save(put: Entry[], del: string[], changes: Change[], bySync = false) {
-    await commit(
+  /**
+   * Store `put` and remove `del`, if every entry of `expect` is still as
+   * expected in the browser's storage (another tab may have saved since this
+   * one read it). Returns null when done, or the first path that was not as
+   * expected: nothing is written then, and this tab's copy of that path is
+   * brought up to date.
+   */
+  private async save(put: Entry[], del: string[], changes: Change[], bySync = false, expect: Expect[] = []): Promise<string | null> {
+    const failed = await commit(
+      this.name,
       put.map((e) => this.stored(e)),
-      del.map((path) => ({ nb: this.name, path })),
+      del,
+      expect,
     );
+    if (failed !== null) {
+      await this.refresh(expect.map((x) => x.path));
+      return failed;
+    }
     let names = false;
     for (const p of del) {
-      if (this.entries.get(p)?.kind === "file" || this.entries.get(p)?.kind === "dir") names = true;
+      if (this.entries.has(p)) names = true;
       this.entries.delete(p);
       this.notes.delete(p);
     }
@@ -201,15 +234,45 @@ export class WebVault {
       else this.notes.delete(e.path);
     }
     if (names) this.linkIndex = null;
+    this.channel?.postMessage({ nb: this.name, paths: [...del, ...put.map((e) => e.path)] });
     const visible = changes.filter((c) => !isHidden(c.type === "deleted" ? c.path : c.entry.path));
     if (visible.length) this.onChange(visible, bySync);
+    return null;
   }
 
-  private async putFile(path: string, data: Uint8Array, extra: Entry[] = [], changes: Change[] = [], bySync = false): Promise<WriteResult> {
+  /** Read `paths` again from storage (another tab changed them); the changes go to the page as changes on disk. */
+  async refresh(paths: string[]) {
+    const changes: Change[] = [];
+    for (const p of new Set(paths)) {
+      const s = await loadEntry(this.name, p);
+      const had = this.entries.get(p);
+      if (!s) {
+        if (!had) continue;
+        this.entries.delete(p);
+        this.notes.delete(p);
+        this.linkIndex = null;
+        changes.push({ type: "deleted", path: p, kind: had.kind });
+        continue;
+      }
+      if (had && had.kind === s.kind && had.oid === s.oid && had.mtime === s.mtime) continue;
+      const e: Entry = { path: s.path, kind: s.kind, mtime: s.mtime, data: s.data, oid: s.oid ?? (s.kind === "file" ? await gitOid(s.data ?? new Uint8Array()) : undefined) };
+      this.entries.set(p, e);
+      if (e.kind === "file" && isMarkdown(p) && !isHidden(p)) this.indexNote(e);
+      else this.notes.delete(p);
+      if (!had) this.linkIndex = null;
+      changes.push(had ? { type: "modified", entry: this.stat(e) } : { type: "created", entry: this.stat(e) });
+    }
+    const visible = changes.filter((c) => !isHidden(c.type === "deleted" ? c.path : c.entry.path));
+    if (visible.length) this.onChange(visible, true);
+  }
+
+  /** Write a file; `expect` (if given) what must be there now: its blob id, or null for nothing. A "conflict" error otherwise. */
+  private async putFile(path: string, data: Uint8Array, extra: Entry[] = [], changes: Change[] = [], bySync = false, expect?: string | null): Promise<WriteResult> {
     const existed = this.entries.get(path);
     const e: Entry = { path, kind: "file", mtime: Date.now(), data, oid: await gitOid(data) };
     changes.push(existed ? { type: "modified", entry: this.stat(e) } : { type: "created", entry: this.stat(e) });
-    await this.save([...extra, e], [], changes, bySync);
+    const failed = await this.save([...extra, e], [], changes, bySync, expect === undefined ? [] : [{ path, oid: expect }]);
+    if (failed !== null) throw coreError("conflict", path);
     return { entry: this.stat(e), hash: e.oid!, changes };
   }
 
@@ -230,7 +293,11 @@ export class WebVault {
     const put: Entry[] = [];
     const changes: Change[] = [];
     this.parents(path, Date.now(), put, changes, true);
-    return this.putFile(path, data, put, changes);
+    try {
+      return await this.putFile(path, data, put, changes, false, null);
+    } catch {
+      throw coreError("alreadyExists", path);
+    }
   }
 
   /** Save a note; with `baseHash`, only over that version ("conflict" otherwise). */
@@ -241,7 +308,7 @@ export class WebVault {
     const e = this.entries.get(path);
     if (baseHash !== null) {
       if (!e || e.kind !== "file" || e.oid !== baseHash) throw coreError("conflict", path);
-      return this.putFile(path, enc.encode(content));
+      return this.putFile(path, enc.encode(content), [], [], false, baseHash);
     }
     if (e?.kind === "dir") throw coreError("alreadyExists", path);
     const put: Entry[] = [];
@@ -250,7 +317,7 @@ export class WebVault {
       validateName(fileName(path));
       this.parents(path, Date.now(), put, changes, true);
     }
-    return this.putFile(path, enc.encode(content), put, changes);
+    return this.putFile(path, enc.encode(content), put, changes, false, e ? undefined : null);
   }
 
   async recreateNote(path: string, content: string): Promise<WriteResult> {
@@ -260,7 +327,7 @@ export class WebVault {
     const put: Entry[] = [];
     const changes: Change[] = [];
     this.parents(path, Date.now(), put, changes);
-    return this.putFile(path, enc.encode(content), put, changes);
+    return this.putFile(path, enc.encode(content), put, changes, false, null);
   }
 
   /** Sync: write over the version `expect` (null: only where nothing is). */
@@ -274,7 +341,11 @@ export class WebVault {
     } catch {
       return "blocked";
     }
-    await this.putFile(path, data, put, changes, bySync);
+    try {
+      await this.putFile(path, data, put, changes, bySync, expect);
+    } catch {
+      return "conflict";
+    }
     return "ok";
   }
 
@@ -290,8 +361,7 @@ export class WebVault {
       del.push(d);
       changes.push({ type: "deleted", path: d, kind: "dir" });
     }
-    await this.save([], del, changes, true);
-    return true;
+    return (await this.save([], del, changes, true, [{ path, oid: expect }])) === null;
   }
 
   async createFolder(path: string): Promise<Change[]> {
@@ -308,7 +378,7 @@ export class WebVault {
     const e: Entry = { path, kind: "dir", mtime: now };
     put.push(e);
     changes.push({ type: "created", entry: this.stat(e) });
-    await this.save(put, [], changes);
+    if ((await this.save(put, [], changes, false, [{ path, oid: null }])) !== null) throw coreError("alreadyExists", path);
     return changes;
   }
 
@@ -330,7 +400,10 @@ export class WebVault {
     const put = moved.map((e) => ({ ...e, path: rebase(e.path, from, to), mtime: e.path === from ? Date.now() : e.mtime }));
     const top = put.find((e) => e.path === to)!;
     const changes: Change[] = [{ type: "renamed", from, entry: this.stat(top) }];
-    await this.save(put, moved.map((e) => e.path).filter((x) => !put.some((n) => n.path === x)), changes);
+    // Moved as this tab has them: only if no other tab changed them since, and nothing took the new name.
+    const expect: Expect[] = [...asStored(moved), ...(to.toLowerCase() === from.toLowerCase() ? [] : [{ path: to, oid: null }])];
+    const failed = await this.save(put, moved.map((e) => e.path).filter((x) => !put.some((n) => n.path === x)), changes, false, expect);
+    if (failed !== null) throw coreError(failed === to ? "alreadyExists" : "conflict", failed);
     return changes;
   }
 
@@ -343,7 +416,8 @@ export class WebVault {
     const gone = [...this.entries.values()].filter((x) => isSameOrInside(x.path, path));
     const trash = gone.map((x) => ({ ...x, path: join(`.trash/${stamp}`, x.path) }));
     const changes: Change[] = [{ type: "deleted", path, kind: e.kind }];
-    await this.save(trash, gone.map((x) => x.path), changes);
+    const failed = await this.save(trash, gone.map((x) => x.path), changes, false, asStored(gone));
+    if (failed !== null) throw coreError("conflict", failed);
     return changes;
   }
 

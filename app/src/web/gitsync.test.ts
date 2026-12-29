@@ -95,6 +95,21 @@ describe("web sync with GitHub", () => {
     expect(text(a.v, "desk.tmd")).toBe("from the desktop\n");
   });
 
+  it("keeps another device's revert of a file it just pulled when its push has to go again", async () => {
+    await gh.commitFiles({ "a.tmd": "v0\n", "b.tmd": "b\n" });
+    const a = await device("iPhone");
+    await a.s.sync();
+    await gh.commitFiles({ "a.tmd": "v1\n" });
+    await a.v.writeNote("b.tmd", "b, from the phone\n", a.v.readNote("b.tmd").hash);
+    // While the phone sends its edit to b, the desktop puts a back as it was.
+    gh.beforeUpdate = () => gh.commitFiles({ "a.tmd": "v0\n" });
+    const st = await a.s.sync();
+    expect(st.lastError).toBeNull();
+    expect(gh.headTree()).toEqual({ "a.tmd": "v0\n", "b.tmd": "b, from the phone\n" });
+    expect(text(a.v, "a.tmd")).toBe("v0\n");
+    expect(st.conflicts).toEqual([]);
+  });
+
   it("refuses to empty the repository when the notebook looks empty", async () => {
     await gh.commitFiles({ "a.tmd": "a\n" });
     const a = await device("iPhone");
