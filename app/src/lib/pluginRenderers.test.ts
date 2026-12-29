@@ -21,6 +21,8 @@ vi.mock("./backend", () => ({
 
 import { PluginHost, parseManifest, type PluginRenderer, type RenderSources } from "./plugins";
 import { approveAll } from "./plugins.testutil";
+import { PageDrawer } from "./latex/watch";
+import type { LatexSources } from "./latex/render";
 
 class FakeWorker {
   static all: FakeWorker[] = [];
@@ -136,6 +138,50 @@ describe("renderer plugins", () => {
     const page = await renderers.at(-1)!.render("main.tex", sources({ "main.tex": "M" }));
     expect(page.html).toBe("<p>M|null|null</p>");
     expect(page.files).toEqual(["main.tex"]);
+  });
+
+  it("a missing \\input or figure that turns up later draws the page again", async () => {
+    config.set("plugins/tex.js", RENDERER);
+    const host = makeHost();
+    await startReal(host, ["tex.js"]);
+    const r = renderers.at(-1)!;
+    const files: Record<string, string> = { "main.tex": "M" };
+    // The notebook as TexView gives it (exists answers from the file list).
+    const now = (): LatexSources => ({
+      read: async (p) => files[p] ?? null,
+      exists: (p) => p in files,
+      imageUrl: (p) => `vault://${p}`,
+    });
+    const shown: string[] = [];
+    const drawer = new PageDrawer((path, src) => r.render(path, src), now, (page) => page && shown.push(page.html));
+    await drawer.draw("main.tex");
+    expect(shown).toEqual(["<p>M|null|null</p>"]);
+    // An unrelated file: nothing to draw.
+    files["other.md"] = "x";
+    await drawer.changed();
+    expect(shown).toHaveLength(1);
+    // The include arrives (by sync, say), without any change to main.tex.
+    files["ch/one.tex"] = "O";
+    await drawer.changed();
+    expect(shown.at(-1)).toBe("<p>M|O|null</p>");
+    // Then the figure.
+    files["fig.png"] = "";
+    await drawer.changed();
+    expect(shown.at(-1)).toBe("<p>M|O|vault://fig.png</p>");
+  });
+
+  it("only plain paths inside the notebook can be looked up", async () => {
+    const host = makeHost();
+    const manifest = parseManifest("tex.js", RENDERER);
+    const src = sources({ "main.tex": "M" });
+    const renders = new Map([[1, { src, files: new Set<string>(), css: "", script: "", resolve: () => {}, reject: () => {}, timer: 0 as unknown as ReturnType<typeof setTimeout> }]]);
+    for (const bad of ["/etc/passwd", "../x.tex", "a/../main.tex", "./main.tex", "a//b.tex", "a\\b.tex", ""]) {
+      for (const m of ["render.read", "render.exists", "render.imageUrl"]) {
+        await expect(host.handle(manifest, m, ["1", bad], renders)).rejects.toThrow(/not a path inside the notebook/);
+      }
+    }
+    expect(src.asked).toEqual([]);
+    expect(await host.handle(manifest, "render.read", ["1", "main.tex"], renders)).toBe("M");
   });
 
   it("cannot read anything outside a page it is drawing", async () => {

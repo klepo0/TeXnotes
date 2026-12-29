@@ -156,6 +156,15 @@ const MAX_WAITING = 10000;
 const MAX_PLUGIN_CHARS = 16 << 20;
 
 /**
+ * True for a plain path inside the notebook, as the notebook's own file list
+ * spells it: "a/b.tex", never "/a", "a/../b", "./a", "a//b" or "a\\b".
+ */
+export function isNotebookPath(path: string): boolean {
+  if (!path || path.length > 1024 || path.includes("\\") || path.includes("\0")) return false;
+  return path.split("/").every((part) => part !== "" && part !== "." && part !== "..");
+}
+
+/**
  * The name a picked file is installed under in .cairn/plugins: letters,
  * digits, ".", "_" and "-" only, ending in .js, at most 100 characters
  * ("" if nothing is left of it).
@@ -780,8 +789,16 @@ export class PluginHost {
         const p = renders?.get(Number(str(0)));
         if (!p) throw new Error("files can only be read while a page is being drawn");
         const path = str(1);
+        if (!isNotebookPath(path)) throw new Error(`${JSON.stringify(path)} is not a path inside the notebook`);
+        // Every lookup, found or not, goes through `p.src`: TexView records each answer
+        // (latex/watch.ts PageInputs), so a file added later, such as a missing
+        // \input or figure arriving by sync, draws the page again.
         if (method === "render.exists") return await p.src.exists(path);
-        const value = method === "render.read" ? await p.src.read(path) : await p.src.imageUrl(path);
+        let value: string | null;
+        if (method === "render.read") value = await p.src.read(path);
+        // A picture that is not there has no address, and its absence is recorded like any lookup.
+        else value = (await p.src.exists(path)) ? await p.src.imageUrl(path) : null;
+        // `files` is the page's list of files it used (shown as "N files"), so only the ones found.
         if (value != null) p.files.add(path);
         return value;
       }
