@@ -175,3 +175,30 @@ describe("redrawing after changes on disk", () => {
     expect(await rec.stale({ ...nb, imageUrl: (p) => `vault://localhost/${p}?v=2` })).toBe(true);
   });
 });
+
+describe("more pieces", () => {
+  it("puts only a subfile's body in place", async () => {
+    const nb = notebook({
+      "main.tex": String.raw`\begin{document}Before. \subfile{child} After.\end{document}`,
+      "child.tex": String.raw`\documentclass[main]{subfiles}\begin{document}Child.\end{document}`,
+    });
+    const page = await renderLatexUnsafe("main.tex", nb);
+    expect(page.html).toContain("Child.");
+    expect(page.html).toContain("After.");
+  });
+
+  it("lists unknown commands among the warnings", async () => {
+    const page = await renderLatexUnsafe("m.tex", notebook({ "m.tex": String.raw`\toyunknown{visible}` }));
+    expect(page.warnings.some((w) => w.includes("\\toyunknown"))).toBe(true);
+  });
+
+  it("reads the .bbl when the only thebibliography is commented out", async () => {
+    const nb = notebook({
+      "m.tex": "% \\begin{thebibliography}{1}\n\\cite{a}\\bibliography{refs}",
+      "m.bbl": String.raw`\begin{thebibliography}{1}\bibitem{a} A. Author.\end{thebibliography}`,
+    });
+    const page = await renderLatexUnsafe("m.tex", nb);
+    expect(page.files).toContain("m.bbl");
+    expect(page.html).toContain("A. Author.");
+  });
+});

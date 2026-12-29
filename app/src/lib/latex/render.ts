@@ -100,6 +100,16 @@ export function maskLiterals(src: string): string {
 
 const INPUT_RE = /\\(input|include|subfile)(?![a-zA-Z@])\s*(?:\{([^{}]*)\}|([^\s{}\\%]+))/g;
 
+/** The text between \\begin{document} and \\end{document}, or all of `src` if it has none. */
+function documentBody(src: string): string {
+  const masked = maskLiterals(src);
+  const begin = /\\begin\s*\{document\}/.exec(masked);
+  if (!begin) return src;
+  const from = begin.index + begin[0].length;
+  const end = /\\end\s*\{document\}/.exec(masked.slice(from));
+  return src.slice(from, end ? from + end.index : src.length);
+}
+
 /** `name` as LaTeX finds it from the main file's folder: as written, then with .tex. */
 function candidates(dir: string, name: string, ext: string): string[] {
   const rel = resolveRelative(dir, name.trim().replace(/^\.\//, ""));
@@ -145,8 +155,10 @@ export async function joinSources(path: string, src: LatexSources): Promise<{ te
         continue;
       }
       if (!files.includes(found)) files.push(found);
+      // A subfile is a document of its own: only its body goes in.
+      const own = m[1] === "subfile" ? documentBody(body) : body;
       // \include starts a new page; on screen a paragraph break is enough.
-      const inner = await expand(body, depth + 1, [...stack, found]);
+      const inner = await expand(own, depth + 1, [...stack, found]);
       out += m[1] === "include" ? `\n\n${inner}\n\n` : inner;
     }
     return out + text.slice(last);
@@ -207,6 +219,9 @@ const PURIFY_OPTS = {
   FORBID_TAGS: ["style", "script", "iframe", "form", "input", "button"],
 };
 
+/** Commands of a package file that print nothing: not worth a warning when an author's .sty is read. */
+const PACKAGE_ONLY = new Set(["ProvidesPackage", "ProvidesFile", "NeedsTeXFormat", "ProcessOptions", "DeclareOption", "ExecuteOptions", "PassOptionsToPackage", "RequirePackage"]);
+
 /** Draw without sanitizing (tests). */
 export async function renderLatexUnsafe(path: string, src: LatexSources): Promise<LatexPage> {
   const joined = await joinSources(path, src);
@@ -218,7 +233,8 @@ export async function renderLatexUnsafe(path: string, src: LatexSources): Promis
       return p ? src.imageUrl(p) : null;
     },
   });
-  return { html: out.html, title: out.title, files: joined.files, warnings: [...joined.warnings, ...out.warnings] };
+  const unknown = (out.unknownCommands ?? []).map((c) => c.replace(/^\\/, "")).filter((c) => !PACKAGE_ONLY.has(c)).map((c) => `Unknown command \\${c}: its text is shown without its formatting.`);
+  return { html: out.html, title: out.title, files: joined.files, warnings: [...joined.warnings, ...out.warnings, ...unknown] };
 }
 
 /** What draws a LaTeX file: the built-in converter, or one put in its place (see setLatexRenderer). */
