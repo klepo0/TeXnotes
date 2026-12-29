@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { findImage, isLatex, joinSources, maskLiterals, renderLatexUnsafe, type LatexSources } from "./render";
-import { PageInputs } from "./watch";
+import { PageDrawer, PageInputs } from "./watch";
 
 /** A made-up notebook: path -> text. */
 function notebook(files: Record<string, string>): LatexSources & { reads: string[] } {
@@ -200,5 +200,37 @@ describe("more pieces", () => {
     const page = await renderLatexUnsafe("m.tex", nb);
     expect(page.files).toContain("m.bbl");
     expect(page.html).toContain("A. Author.");
+  });
+});
+
+describe("a change while the page is being drawn", () => {
+  it("is checked once the page is shown, and draws it again", async () => {
+    const disk: Record<string, string> = { "m.tex": String.raw`\input{a}\input{b}`, "a.tex": "OLD", "b.tex": "B" };
+    let release!: () => void;
+    const paused = new Promise<void>((r) => (release = r));
+    let pause = true;
+    const sources = (): LatexSources => ({
+      read: async (p) => {
+        if (p === "b.tex" && pause) {
+          pause = false;
+          await paused;
+        }
+        return disk[p] ?? null;
+      },
+      exists: (p) => p in disk,
+      imageUrl: (p) => p,
+    });
+    const shown: string[] = [];
+    const drawer = new PageDrawer(renderLatexUnsafe, sources, (page) => page && shown.push(page.html));
+    const first = drawer.draw("m.tex");
+    await new Promise((r) => setTimeout(r, 0));
+    // a.tex was read; b.tex is still being read when a.tex changes.
+    disk["a.tex"] = "NEW";
+    await drawer.changed();
+    release();
+    await first;
+    expect(shown.length).toBe(2);
+    expect(shown[0]).toContain("OLD");
+    expect(shown[1]).toContain("NEW");
   });
 });

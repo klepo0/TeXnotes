@@ -7,7 +7,7 @@
   import { app, type Tab } from "../app.svelte";
   import { backend } from "../backend";
   import { renderLatex, type LatexPage, type LatexSources } from "../latex/render";
-  import { PageInputs } from "../latex/watch";
+  import { PageDrawer } from "../latex/watch";
   import { fileName } from "../paths";
 
   let { tab }: { tab: Tab } = $props();
@@ -15,9 +15,6 @@
   let failed = $state<string | null>(null);
   let showWarnings = $state(false);
   let scroller: HTMLDivElement;
-  let gen = 0;
-  /** What the page on screen was drawn from (see latex/watch.ts). */
-  let inputs: PageInputs | null = null;
 
   /** The notebook as it is now. Read outside any effect's tracking: only fileSeq starts a redraw. */
   function sources(): LatexSources {
@@ -29,48 +26,28 @@
     };
   }
 
-  /** Draw the page. The one on screen stays (and keeps its scroll position) until the new one is ready. */
-  async function draw(path: string) {
-    const my = ++gen;
-    const rec = new PageInputs();
-    try {
-      const out = await renderLatex(path, rec.record(sources()));
-      if (my !== gen) return;
-      page = out;
-      failed = null;
-      inputs = rec;
-    } catch (e) {
-      if (my !== gen) return;
-      failed = e instanceof Error ? e.message : String(e);
-      inputs = rec;
-    }
-  }
+  // The page on screen stays (and keeps its scroll position) until a new one is ready.
+  const drawer = new PageDrawer(renderLatex, sources, (out, error) => {
+    if (out) page = out;
+    failed = error;
+  });
 
   // Another file in this tab: start from an empty page.
   $effect(() => {
     const path = tab.path;
     untrack(() => {
       page = null;
-      inputs = null;
-      void draw(path);
+      void drawer.draw(path);
     });
   });
 
   // Changes on disk, and the file list once it is read again after them (a
   // file added or removed): draw again only if they touch what the page was
-  // drawn from.
+  // drawn from (see latex/watch.ts).
   $effect(() => {
     void app.fileSeq;
     void app.entries;
-    const t = setTimeout(() => {
-      const path = untrack(() => tab.path);
-      const was = inputs;
-      if (!was) return;
-      const my = gen;
-      void was.stale(sources()).then((stale) => {
-        if (stale && my === gen && inputs === was) void draw(path);
-      });
-    }, 150);
+    const t = setTimeout(() => void drawer.changed(), 150);
     return () => clearTimeout(t);
   });
 
