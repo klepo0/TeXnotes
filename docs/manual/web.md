@@ -9,7 +9,7 @@ The web version needs nothing from the network once it has opened, except GitHub
 
 ## Put it on the Home Screen
 
-On an iPhone or iPad, open the web version's address in Safari, press **Share**, then **Add to Home Screen**. TeXnotes then opens from its icon like an app, full screen, also offline.
+On an iPhone or iPad, open the web version, https://klepo0.github.io/TeXnotes/, in Safari, press **Share**, then **Add to Home Screen**. TeXnotes then opens from its icon like an app, full screen, also offline.
 
 Use it from the Home Screen icon. Safari may delete what a website keeps after a few weeks without a visit, but not what a Home Screen app keeps, so notes kept in a Safari tab are less safe than notes kept in the Home Screen app. A notebook that syncs is safe either way: its notes are in the repository too. The Home Screen app and Safari keep separate notes, so a notebook made in Safari is not in the Home Screen app.
 
@@ -38,4 +38,4 @@ The token is kept in the browser on this device and sent only to `api.github.com
 
 ## Building and hosting it
 
-`npm run build:web` in `app/` builds the web version into `app/dist-web/`: plain files that any static web host can serve, such as GitHub Pages. `npm run dev:web` serves it for development at http://localhost:1430/. The browser backend is in `app/src/web/`; the build puts it in place of the one that talks to the desktop app (`app/src/lib/backend.ts`), so the rest of the app is the same code. See [Building from source](building.md#web-version).
+`npm run build:web` in `app/` builds the web version into `app/dist-web/`: plain files that any static web host can serve. The `Web version` workflow (`.github/workflows/pages.yml`) builds it on every push to `main` and publishes it to GitHub Pages at https://klepo0.github.io/TeXnotes/. `npm run dev:web` serves it for development at http://localhost:1430/. The browser backend is in `app/src/web/`; the build puts it in place of the one that talks to the desktop app (`app/src/lib/backend.ts`), so the rest of the app is the same code. See [Building from source](building.md#web-version).
