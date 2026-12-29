@@ -82,3 +82,15 @@ cd app && npx tauri android dev
 ```
 
 You have to sign a release APK before you can install it. See <https://tauri.app/distribute/sign/android/>.
+
+## Web version
+
+The web version (for iPhone, iPad and other browsers, see [iPhone, iPad and other browsers](web.md)) needs only Node.js:
+
+```bash
+cd app && npm ci && npm run build:web
+```
+
+It goes to `app/dist-web/`, a folder of plain files that any static web host serves (GitHub Pages, for example); open `index.html` through the host, not from the disk, since the service worker needs `http://localhost` or `https://`. `npm run dev:web` serves it with live reload at http://localhost:1430/.
+
+`npm run e2e:web` builds it and walks through it on an iPhone-sized screen in Chromium: create a notebook, connect sync, get notes, edit one, sync it back, open it offline. It answers `api.github.com` with the stand-in for GitHub in `app/src/web/fakeGithub.ts`, so it needs no account. It uses Playwright as installed on the computer (`npm install -g playwright` and `npx playwright install chromium`, then run it with `NODE_PATH` set to `npm root -g`); pass a folder after `--` to save screenshots there.

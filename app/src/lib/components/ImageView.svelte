@@ -136,8 +136,8 @@
   <div class="bar">
     <span class="info" title={info} data-testid="image-info">{info}</span>
     <button class="btn" aria-pressed={actual} disabled={!zoomable && !actual} onclick={() => toggle()} data-testid="image-actual-size">Actual size</button>
-    {#if !app.isMobile}
-      <button class="btn" onclick={() => app.openAttachment(tab.path)} data-testid="image-open-default">Open in default app</button>
+    {#if !app.isMobile || app.isWeb}
+      <button class="btn" onclick={() => app.openAttachment(tab.path)} data-testid="image-open-default">{app.isWeb ? "Open in a new tab" : "Open in default app"}</button>
     {/if}
   </div>
   <div class="body" bind:this={body}>

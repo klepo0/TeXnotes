@@ -1,0 +1,143 @@
+// The web version's GitHub sync against a GitHub stand-in that keeps a
+// repository in memory and answers the REST calls the sync makes.
+
+import "fake-indexeddb/auto";
+import { beforeEach, describe, expect, it } from "vitest";
+import { conflictName, GitHubSync, mergeText, parseRepoUrl } from "./gitsync";
+import { putNotebook } from "./idb";
+import { WebVault } from "./vault";
+import { FakeGitHub } from "./fakeGithub";
+
+let gh: FakeGitHub;
+let n = 0;
+
+async function device(name: string) {
+  const nb = `${name}-${++n}`;
+  await putNotebook({ name: nb, created: 0 });
+  const v = await WebVault.open(nb);
+  const s = new GitHubSync(v);
+  await s.load();
+  await s.setup("https://github.com/me/notes", "token", "", name);
+  return { v, s };
+}
+
+function text(v: WebVault, p: string) {
+  return v.readNote(p).content;
+}
+
+beforeEach(() => {
+  gh = new FakeGitHub();
+  globalThis.fetch = gh.fetch as typeof fetch;
+});
+
+describe("web sync with GitHub", () => {
+  it("sends notes to an empty repository and brings them to another device", async () => {
+    const a = await device("iPhone");
+    await a.v.createNote("Maths/Groups.tmd", "# Groups\n\nA group $G$.\n");
+    await a.v.createNote("Index.tmd", "See [[Groups]].\n");
+    await a.v.writeConfigBytes("settings.json", new TextEncoder().encode("{}"));
+    const st = await a.s.sync();
+    expect(st.lastError).toBeNull();
+    expect(gh.headTree()).toEqual({ "Index.tmd": "See [[Groups]].\n", "Maths/Groups.tmd": "# Groups\n\nA group $G$.\n" });
+
+    const b = await device("iPad");
+    expect((await b.s.sync()).lastPulled).toBe(2);
+    expect(text(b.v, "Maths/Groups.tmd")).toContain("A group $G$.");
+    expect(b.v.backlinks("Maths/Groups.tmd").map((x) => x.source)).toEqual(["Index.tmd"]);
+    // A sync with nothing new sends nothing.
+    gh.requests = [];
+    await b.s.sync();
+    expect(gh.requests.filter((r) => r.startsWith("POST") || r.startsWith("PATCH"))).toEqual([]);
+  });
+
+  it("merges edits to different lines and keeps both versions of the same line", async () => {
+    await gh.commitFiles({ "n.tmd": "one\ntwo\nthree\n" });
+    const a = await device("iPhone");
+    await a.s.sync();
+    await gh.commitFiles({ "n.tmd": "one\ntwo\nthree, from the desktop\n" });
+    await a.v.writeNote("n.tmd", "one, from the phone\ntwo\nthree\n", a.v.readNote("n.tmd").hash);
+    const st = await a.s.sync();
+    expect(st.lastError).toBeNull();
+    expect(text(a.v, "n.tmd")).toBe("one, from the phone\ntwo\nthree, from the desktop\n");
+    expect(gh.headTree()["n.tmd"]).toBe("one, from the phone\ntwo\nthree, from the desktop\n");
+
+    await gh.commitFiles({ "n.tmd": "ONE\ntwo\nthree, from the desktop\n" });
+    await a.v.writeNote("n.tmd", "uno\ntwo\nthree, from the desktop\n", a.v.readNote("n.tmd").hash);
+    const st2 = await a.s.sync();
+    expect(text(a.v, "n.tmd")).toBe("uno\ntwo\nthree, from the desktop\n");
+    expect(st2.conflicts).toHaveLength(1);
+    expect(st2.conflicts[0]).toMatch(/^n \(conflict \d{4}-\d\d-\d\d \d{4} iPhone\)\.tmd$/);
+    expect(text(a.v, st2.conflicts[0])).toBe("ONE\ntwo\nthree, from the desktop\n");
+    expect(Object.keys(gh.headTree()).sort()).toEqual([st2.conflicts[0], "n.tmd"].sort());
+  });
+
+  it("takes deletions both ways and never pushes hidden files", async () => {
+    await gh.commitFiles({ "a.tmd": "a\n", "b.tmd": "b\n", ".github/workflows/x.yml": "on: push\n" });
+    const a = await device("iPhone");
+    await a.s.sync();
+    expect(a.v.has(".github/workflows/x.yml")).toBe(false);
+    await gh.commitFiles({ "a.tmd": null });
+    await a.v.delete("b.tmd");
+    await a.s.sync();
+    expect(a.v.has("a.tmd")).toBe(false);
+    expect(gh.headTree()).toEqual({ ".github/workflows/x.yml": "on: push\n" });
+  });
+
+  it("goes again when someone pushes between its read and its push", async () => {
+    await gh.commitFiles({ "a.tmd": "a\n" });
+    const a = await device("iPhone");
+    await a.s.sync();
+    await a.v.createNote("phone.tmd", "from the phone\n");
+    gh.beforeUpdate = () => gh.commitFiles({ "desk.tmd": "from the desktop\n" });
+    const st = await a.s.sync();
+    expect(st.lastError).toBeNull();
+    expect(Object.keys(gh.headTree()).sort()).toEqual(["a.tmd", "desk.tmd", "phone.tmd"]);
+    expect(text(a.v, "desk.tmd")).toBe("from the desktop\n");
+  });
+
+  it("refuses to empty the repository when the notebook looks empty", async () => {
+    await gh.commitFiles({ "a.tmd": "a\n" });
+    const a = await device("iPhone");
+    await a.s.sync();
+    await a.v.delete("a.tmd");
+    const st = await a.s.sync();
+    expect(st.lastError).toMatch(/looks empty/);
+    expect(gh.headTree()).toEqual({ "a.tmd": "a\n" });
+  });
+
+  it("lists, reads and restores earlier versions", async () => {
+    await gh.commitFiles({ "a.tmd": "first\n" });
+    await gh.commitFiles({ "a.tmd": "second\n" });
+    const a = await device("iPhone");
+    await a.s.sync();
+    const h = await a.s.history("a.tmd");
+    expect(h).toHaveLength(2);
+    expect(await a.s.revision(h[1].id, "a.tmd")).toBe("first\n");
+    await a.s.restore("a.tmd", h[1].id);
+    expect(text(a.v, "a.tmd")).toBe("first\n");
+  });
+});
+
+describe("sync helpers", () => {
+  it("reads GitHub addresses", () => {
+    expect(parseRepoUrl("https://github.com/me/notes")).toEqual({ owner: "me", repo: "notes" });
+    expect(parseRepoUrl("https://github.com/me/notes.git")).toEqual({ owner: "me", repo: "notes" });
+    expect(parseRepoUrl("https://github.com/me/notes/tree/main")).toEqual({ owner: "me", repo: "notes" });
+    expect(parseRepoUrl("me/notes")).toEqual({ owner: "me", repo: "notes" });
+    expect(() => parseRepoUrl("https://gitlab.com/me/notes")).toThrow(/GitHub/);
+  });
+
+  it("merges text as the desktop app does", () => {
+    expect(mergeText("a\nb\n", "a\nB\n", "a\nb\n")).toBe("a\nB\n");
+    expect(mergeText("a\nb\nc\n", "A\nb\nc\n", "a\nb\nC\n")).toBe("A\nb\nC\n");
+    expect(mergeText("a\n", "x\n", "y\n")).toBeNull();
+    expect(mergeText("a\n", "x\n", "x\n")).toBe("x\n");
+  });
+
+  it("names conflict copies as the desktop app does", () => {
+    const at = Date.UTC(2026, 9, 3, 15, 30);
+    expect(conflictName("a/n.tmd", "phone", at)).toBe("a/n (conflict 2026-10-03 1530 phone).tmd");
+    expect(conflictName("Makefile", "phone", at)).toBe("Makefile (conflict 2026-10-03 1530 phone)");
+    expect(conflictName("n.md", "Sam's Pixel? [old]", at)).toBe("n (conflict 2026-10-03 1530 Sam's Pixel- -old-).md");
+  });
+});

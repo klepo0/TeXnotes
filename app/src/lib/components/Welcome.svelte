@@ -3,13 +3,13 @@
   import { app } from "../app.svelte";
   import Icon from "./Icon.svelte";
   import { backend } from "../backend";
-  import { isMobile, vaultLabel } from "../platform";
+  import { isMobile, isWeb, vaultLabel } from "../platform";
 
   let typedPath = $state("");
   let appVaults = $state<[string, string][]>([]);
 
   $effect(() => {
-    if (isMobile) backend.appVaults().then((v) => (appVaults = v)).catch(() => {});
+    if (isMobile || isWeb) backend.appVaults().then((v) => (appVaults = v)).catch(() => {});
   });
 
   async function createOnDevice() {
@@ -80,7 +80,7 @@
       </svg>
       <div>
         <h1>TeXnotes</h1>
-        <p class="muted">Your notes are plain Markdown files in a folder you choose.</p>
+        <p class="muted">{isWeb ? "Your notes are kept in this browser and sync through a GitHub repository." : "Your notes are plain Markdown files in a folder you choose."}</p>
       </div>
     </div>
 
@@ -88,7 +88,16 @@
       <p class="opening" role="status" data-testid="vault-opening">Opening {vaultLabel(app.opening)}…</p>
     {/if}
 
-    {#if isMobile}
+    {#if isMobile || isWeb}
+      {#if isWeb}
+      <div class="actions mobile">
+        <button class="btn primary" onclick={createOnDevice} disabled={!!app.opening} data-testid="create-on-device"><Icon name="folder-plus" /> Create a notebook</button>
+      </div>
+      <p class="hint muted">
+        To get your notes from the desktop app, create a notebook, then connect it in Settings &gt; Sync to the GitHub repository the desktop
+        app syncs with. On an iPhone or iPad, use Share &gt; Add to Home Screen so that TeXnotes opens like an app and keeps your notes.
+      </p>
+      {:else}
       <div class="actions mobile">
         <button class="btn primary" onclick={createOnDevice} disabled={!!app.opening} data-testid="create-on-device"><Icon name="folder-plus" /> Create a notebook on this device</button>
         <button class="btn" onclick={pickAndroidFolder} disabled={!!app.opening}><Icon name="folder" /> Open a folder from storage</button>
@@ -97,6 +106,7 @@
         A notebook on this device is private to TeXnotes and syncs through your TeXnotes server. A folder from storage can also be
         opened by other apps, but large folders load more slowly.
       </p>
+      {/if}
       {#if appVaults.length}
         <h2>On this device</h2>
         <ul class="recent">
@@ -129,7 +139,7 @@
     </form>
     {/if}
 
-    {#if app.recent.length}
+    {#if app.recent.length && !isWeb}
       <h2>Recent</h2>
       <ul class="recent">
         {#each app.recent as path (path)}

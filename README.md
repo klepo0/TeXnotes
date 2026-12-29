@@ -4,7 +4,7 @@
 
 <h1 align="center">TeXnotes</h1>
 
-TeXnotes is a local-first notes app for mathematics, for Linux, Windows and Android. Notes are written in [TeXmark](https://github.com/klepo0/texmark), Markdown that is secretly LaTeX: `$x^2$` and `$$ … $$` are maths, `::: theorem` opens a theorem, `@thm:main` refers to it, and any LaTeX command still works. A notebook is an ordinary folder of `.tmd` (and `.md`) files, so you can open the same folder in VS Code, put it under Git, or back it up however you like. Sync between your devices is optional, through a Git repository such as a private one on GitHub: each sync is a commit, so the repository keeps every note's history. See [Sync with Git and GitHub](docs/manual/sync.md).
+TeXnotes is a local-first notes app for mathematics, for Linux, Windows and Android, with a web version for iPhone and iPad. Notes are written in [TeXmark](https://github.com/klepo0/texmark), Markdown that is secretly LaTeX: `$x^2$` and `$$ … $$` are maths, `::: theorem` opens a theorem, `@thm:main` refers to it, and any LaTeX command still works. A notebook is an ordinary folder of `.tmd` (and `.md`) files, so you can open the same folder in VS Code, put it under Git, or back it up however you like. Sync between your devices is optional, through a Git repository such as a private one on GitHub: each sync is a commit, so the repository keeps every note's history. See [Sync with Git and GitHub](docs/manual/sync.md).
 
 TeXnotes is based on [Cairn](https://github.com/lucas-pospor/cairn) by Lucas Pospor (MIT), and keeps its notebooks, links, graph, search, plugins and Android app. Sync goes through Git instead of Cairn's own server. What it adds is TeXmark:
 
@@ -25,6 +25,8 @@ The manual is in [docs/manual](docs/manual/README.md). [Writing in TeXmark](docs
 ## Install
 
 On Windows 10 or 11, download `TeXnotes_<version>_x64-setup.exe` from the [releases page](https://github.com/klepo0/TeXnotes/releases) and run it. The installer is not signed yet, so Windows SmartScreen warns about it: choose More info, then Run anyway. [Windows](docs/manual/windows.md) has the details. Linux and Android builds are not released yet; build them yourself as below.
+
+On an iPhone or iPad, use the web version: open it in Safari and add it to the Home Screen, then connect it to the GitHub repository your computer syncs with. See [iPhone, iPad and other browsers](docs/manual/web.md).
 
 ## Building
 
@@ -136,6 +138,8 @@ crates/texnotes-mcp/ MCP server for AI apps
 app/src-tauri/       Tauri shell: commands, file watcher, sync thread, vault:// protocol
 app/src-tauri/gen/android/  Android project; SafPlugin.kt is the Storage Access Framework bridge, LocalNetworkPlugin.kt asks for the local network permission
 app/src/             Svelte UI and CodeMirror extensions
+app/src/web/         the web version's backend: notes in IndexedDB, index, search, sync through GitHub's API
+app/web/sw.js        the web version's service worker (offline use, images in notes)
 app/src/lib/corePlugins/  core plugins (Templates, Daily notes, Unique note creator, Random note)
 e2e/                 end-to-end tests against the built app (WebDriver on the desktop, adb on Android)
 scripts/             build, test and benchmark helpers
@@ -160,6 +164,7 @@ The Windows installers of Cairn are not signed yet. Once code signing through Si
 Cairn does not collect or send telemetry, analytics or crash reports, and it does not check for updates. It makes network connections in only two cases:
 
 - **Sync**, if you connect a Git repository. TeXnotes then talks to the repository address you entered, and only to it, and, if you sign in with GitHub, to github.com and api.github.com for the sign-in and the list of repositories you let it use. What the repository holds is described under [What the repository can see](docs/manual/sync.md#what-the-repository-can-see).
+- **The web version** talks to the site that serves it (only to load the app) and, for sync, to `api.github.com` with your token. It keeps notes, settings and the token in the browser on your device.
 - **Remote images.** A note that links to an image by an `https://` address makes the window load that image from its host, which then sees your IP address and the request. Cairn loads no other remote content, and plugins have no network access.
 
 Cairn stores your notes, settings and plugin approvals only on your device and in the notebook folder you choose.

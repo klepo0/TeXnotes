@@ -19,7 +19,7 @@ import { FONT_NAMES, settings } from "./settings.svelte";
 import { commands, displayCombo, isMac as macPlatform } from "./commands";
 import { toggleWrap, toggleTask, insertWikilink } from "./editor/format";
 import { lineBreaksOf, textWithLineBreaks } from "./editor/lineBreaks";
-import { isMobile, isWindows, narrowQuery } from "./platform";
+import { isMobile, isWeb, isWindows, narrowQuery } from "./platform";
 import texmark from "./texmark/vendor/texmark.mjs";
 import { changes as heldChanges, wanted as heldWanted, wellFormed, TEXT_LIMIT, type Sent } from "./held";
 import type { SessionEndNews, SyncSetupArgs } from "./backend";
@@ -163,6 +163,7 @@ class App {
   private opener: Element | null = null;
   readonly isMac = isMac;
   readonly isMobile = isMobile;
+  readonly isWeb = isWeb;
   /** Small screen: sidebars are drawers over the editor. */
   narrow = $state(narrowQuery()?.matches ?? false);
 
@@ -1328,7 +1329,7 @@ class App {
 
   /** Open a non-note file with the system's default app. */
   async openAttachment(path: string) {
-    if (isMobile) {
+    if (isMobile && !isWeb) {
       this.toast(`${fileName(path)} is an attachment. On Android, TeXnotes cannot open attachments in other apps yet.`);
       return;
     }
@@ -1594,7 +1595,7 @@ class App {
         id: "note:reveal",
         name: "Reveal current note in file manager",
         run: () => void (this.active && this.revealInFileManager(this.active.path)),
-        available: () => this.active?.kind === "note" && !isMobile,
+        available: () => this.active?.kind === "note" && !isMobile && !isWeb,
       },
       {
         id: "texmark:export-latex",
@@ -1607,13 +1608,13 @@ class App {
         name: "Build PDF with LaTeX",
         run: () => void this.buildPdf(),
         defaultKeys: ["Mod+Shift+B"],
-        available: () => this.active?.kind === "note" && !isMobile,
+        available: () => this.active?.kind === "note" && !isMobile && !isWeb,
       },
       {
         id: "ai:copy-mcp-setup",
         name: "Copy setup for AI apps (MCP)",
         run: () => void this.copyMcpSetup(),
-        available: () => this.vault !== null && !isMobile,
+        available: () => this.vault !== null && !isMobile && !isWeb,
       },
       {
         id: "tab:close",
