@@ -7,6 +7,9 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "dev:web": "vite --mode web",
+    "build:web": "vite build --mode web",
+    "e2e:web": "vite build --mode web && node --experimental-strip-types scripts/web-e2e.mts",
     "check": "svelte-check --tsconfig ./tsconfig.json",
     "test": "vitest run",
     "tauri": "tauri",
@@ -36,13 +39,16 @@
     "graphology-types": "^0.24.8",
     "katex": "^0.19.1",
     "markdown-it": "^15.0.2",
-    "sigma": "^3.0.3"
+    "node-diff3": "^4.0.0",
+    "sigma": "^3.0.3",
+    "yaml": "^2.9.1"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^7.3.1",
     "@tauri-apps/cli": "^2.12.1",
     "@tsconfig/svelte": "^5.0.8",
     "@types/markdown-it": "^14.2.0",
+    "fake-indexeddb": "^6.2.9",
     "svelte": "^5.57.1",
     "svelte-check": "^4.7.6",
     "typescript": "^5.9.3",

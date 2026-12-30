@@ -153,15 +153,15 @@
     if (node?.kind === "file" && (isMarkdown(node.path) || isImage(node.path) || isLatex(node.path))) {
       items.push({ label: "Open in new tab", action: () => app.openNote(node.path, { newTab: true }) });
     }
-    if (node?.kind === "file" && !isMarkdown(node.path) && !app.isMobile) {
-      items.push({ label: "Open in default app", action: () => app.openAttachment(node.path) });
+    if (node?.kind === "file" && !isMarkdown(node.path) && (!app.isMobile || app.isWeb)) {
+      items.push({ label: app.isWeb ? "Open in a new browser tab" : "Open in default app", action: () => app.openAttachment(node.path) });
     }
     items.push({ label: "New note", action: () => app.newNote(dir), separatorBefore: items.length > 0 });
     items.push({ label: "New folder", action: () => app.newFolder(dir) });
     if (node?.kind === "file" && app.sync?.configured) {
       items.push({ label: "Version history", action: () => app.openHistory(node.path) });
     }
-    if (node && !app.isMobile) {
+    if (node && !app.isMobile && !app.isWeb) {
       items.push({ label: "Reveal in file manager", action: () => app.revealInFileManager(node.path) });
     }
     if (node) {

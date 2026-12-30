@@ -43,6 +43,8 @@ Then press Connect and sync. TeXnotes asks the repository first, so a wrong addr
 
 When the token expires, sync shows "Sync error" with "the repository refused the access token". Make a new token, turn sync off and connect again with the new token.
 
+The web version for iPhone and iPad connects the same way, with an access token (it has no Sign in with GitHub): see [iPhone, iPad and other browsers](web.md).
+
 ## When sync runs
 
 Sync runs about 10 seconds after you stop typing, every minute, and when you click the sync status in the status bar. Each sync that finds changes makes one commit, named after the files it changed and the device, for example "Groups.tmd and Rings.tmd (from laptop)". If a sync you start yourself (by clicking the sync status, or with Sync now in the command palette) fails, a message says why.

@@ -93,6 +93,16 @@ jobs:
         working-directory: app
         run: npx vitest run
 
+      # The web version (iPhone, iPad, browsers) on an iPhone-sized screen,
+      # syncing with a stand-in for GitHub. Playwright is not a dependency
+      # of the app, so it is installed here.
+      - name: Web version end to end
+        working-directory: app
+        run: |
+          npm install -g playwright@1
+          npx -y playwright@1 install --with-deps chromium
+          NODE_PATH="$(npm root -g)" npm run e2e:web
+
   # Builds and tests on Windows. svelte-check runs on Linux only: its result
   # does not depend on the platform. The installer is built in a job of its
   # own, which runs at the same time.

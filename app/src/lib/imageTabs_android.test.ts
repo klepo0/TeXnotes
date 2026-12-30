@@ -12,6 +12,7 @@ const calls: string[] = [];
 vi.mock("./platform", () => ({
   isAndroid: true,
   isMobile: true,
+  isWeb: false,
   narrowQuery: () => null,
   vaultLabel: (root: string) => root,
 }));
