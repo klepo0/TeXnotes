@@ -1,5 +1,7 @@
 # Publishes the web version (the app for iPhone and iPad, see
-# docs/manual/web.md) to GitHub Pages: https://klepo0.github.io/TeXnotes/
+# docs/manual/web.md) to GitHub Pages: https://klepo0.github.io/TeXnotes/, a
+# preview only: it shares its origin with klepo0.github.io/TeXglass/ (see
+# docs/manual/web.md#where-it-is).
 # Runs on every push to main, or by hand from the Actions tab. Needs
 # Settings → Pages → Source: GitHub Actions.
 name: Web version
