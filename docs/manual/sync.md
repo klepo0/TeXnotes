@@ -14,7 +14,7 @@ TeXnotes 0.1.0 synced through a TeXnotes server of your own, with notes encrypte
 
 ## Set up sync
 
-There are two ways to connect: **Sign in with GitHub**, or an access token, which works with any Git host. Sign in with GitHub needs a build of TeXnotes made with its GitHub App; if Settings, then Sync, shows the access token form and no Sign in with GitHub button, use an access token.
+There are two ways to connect: **Sign in with GitHub**, or an access token, which works with any Git host.
 
 ### Sign in with GitHub
 
@@ -29,7 +29,7 @@ Do steps 2 to 4 on each device.
 
 ### With an access token
 
-Where there is a Sign in with GitHub button, press **Or connect with an access token** under it.
+Press **Or connect with an access token** under the Sign in with GitHub button.
 
 1. A repository, as above.
 2. Create a fine-grained personal access token on GitHub. The link in the form opens GitHub's page with the name, an expiry of a year and read and write access to **Contents** filled in. Under **Repository access**, choose **Only select repositories** and pick the notebook's repository; leave every other permission on No access. Copy the token GitHub shows (it starts with `github_pat_`). A classic token with the `repo` scope works too, but it can reach every repository of your account. For a public repository, sync can fetch without a token, but it cannot push.
