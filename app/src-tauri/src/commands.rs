@@ -503,6 +503,13 @@ pub async fn set_plugin_approval(
 
 /// Largest file an embed shows as text; bigger ones get a file card.
 const MAX_EMBED_TEXT: u64 = 256 * 1024;
+/// Largest file a LaTeX page is made from (a long paper or its .bbl).
+const MAX_LATEX_TEXT: u64 = 8 * 1024 * 1024;
+
+/// The files a LaTeX page is made from (see app/src/lib/latex/render.ts).
+fn is_latex_source(p: &str) -> bool {
+    matches!(cairn_core::path::extension(p).as_deref(), Some("tex" | "ltx" | "latex" | "sty" | "cls" | "bbl"))
+}
 
 /// Read a vault file as text, for embeds of non-note files. `None` when it
 /// is too big to show in a note or is not UTF-8 text (a PDF, an archive):
@@ -512,7 +519,9 @@ pub async fn read_text_file(state: State<'_, AppState>, path: String) -> CmdResu
     let v = vault(&state)?;
     let rel = cairn_core::path::normalize(&path)?;
     // Check the size first: a video or a disk image is never read at all.
-    if v.fs().stat(&rel)?.is_some_and(|st| st.size > MAX_EMBED_TEXT) {
+    // A LaTeX page (the .tex file, the files it inputs, its .sty and .bbl) may be longer than an embed.
+    let max = if is_latex_source(&rel) { MAX_LATEX_TEXT } else { MAX_EMBED_TEXT };
+    if v.fs().stat(&rel)?.is_some_and(|st| st.size > max) {
         return Ok(None);
     }
     let bytes = v.read_file(&rel)?;
@@ -685,7 +694,7 @@ const OPEN_EXTERNALLY: &[&str] = &[
 /// to run it. (The bit is not checked for the binary types above: their app
 /// is picked by type, and on exFAT or NTFS drives every file has it.)
 const OPEN_EXTERNALLY_TEXT: &[&str] =
-    &["txt", "log", "csv", "tsv", "rtf", "svg", "json", "yaml", "yml", "ics", "vcf"];
+    &["txt", "log", "csv", "tsv", "rtf", "svg", "json", "yaml", "yml", "ics", "vcf", "tex", "ltx", "latex", "bib"];
 
 #[derive(PartialEq)]
 enum OpenKind {

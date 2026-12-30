@@ -45,7 +45,7 @@
       // On the open tab, go back to its editor or image (as in the file tree).
       if (app.activeId !== tab.id) app.activate(tab);
       else if (tab.kind === "note" && tab.mode !== "preview") app.view?.focus();
-      else if (tab.kind === "image") app.imageFocus++;
+      else if (tab.kind === "image" || tab.kind === "tex") app.imageFocus++;
     } else if (e.key === "Delete") void close(tab);
     else return;
     e.preventDefault();

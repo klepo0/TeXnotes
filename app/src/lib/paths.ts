@@ -72,6 +72,12 @@ export const IMAGE_EXTS = new Set(["png", "jpg", "jpeg", "gif", "webp", "avif", 
 export const AUDIO_EXTS = new Set(["mp3", "ogg", "oga", "wav", "m4a", "flac"]);
 export const VIDEO_EXTS = new Set(["mp4", "m4v", "webm", "mov"]);
 
+/** LaTeX files: shown drawn as a page in a tab of their own (see latex/render.ts). */
+export function isLatex(p: string): boolean {
+  const e = extension(p);
+  return e === "tex" || e === "ltx" || e === "latex";
+}
+
 export function isImage(p: string): boolean {
   return IMAGE_EXTS.has(extension(p));
 }

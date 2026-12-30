@@ -36,6 +36,11 @@ describe("openTarget", () => {
     [".png", "default-app", "unavailable"],
     ["image.png.desktop", "default-app", "unavailable"],
     ["Note.md.png", "image", "image"],
+    // LaTeX files are drawn in a tab of their own, on Android too.
+    ["Papers/heat.tex", "tex", "tex"],
+    ["old.LTX", "tex", "tex"],
+    ["refs.bib", "default-app", "unavailable"],
+    ["tex", "default-app", "unavailable"],
   ];
   for (const [path, desktop, android] of cases) {
     it(`${path}: ${desktop} on the desktop, ${android} on Android`, () => {
