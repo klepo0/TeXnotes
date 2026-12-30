@@ -531,6 +531,16 @@ pub async fn read_text_file(state: State<'_, AppState>, path: String) -> CmdResu
     Ok(String::from_utf8(bytes).ok())
 }
 
+/// Whether a renderer plugin may read `path` (see app/src/lib/plugins.ts):
+/// a visible file of the notebook that no symlink leads outside it or into
+/// a hidden folder. The app itself follows the links the user made.
+#[tauri::command]
+pub async fn plugin_can_read(state: State<'_, AppState>, path: String) -> CmdResult<bool> {
+    let v = vault(&state)?;
+    let Ok(rel) = cairn_core::path::normalize(&path) else { return Ok(false) };
+    Ok(!cairn_core::path::is_hidden(&rel) && v.check_in_vault(&rel).is_ok())
+}
+
 /// The bytes of a `save_attachment` or `write_config_bytes` body. The
 /// desktop sends them raw. Android cannot: Tauri always delivers a JSON body
 /// there, so the app sends `{ "data": "..." }` instead, with the bytes in base64.

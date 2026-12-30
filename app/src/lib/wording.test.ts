@@ -21,6 +21,7 @@ const ALLOWED: { text: string | RegExp; why: string }[] = [
   { text: "app:close-vault", why: "a command id; hotkeys in .cairn/settings.json are saved under it" },
   { text: "vault-changed", why: "the name of the Tauri event for changes on disk" },
   { text: /^(vault:\/\/|http:\/\/vault\.localhost\/)/, why: "the vault:// scheme that serves the notebook's files" },
+  { text: /^default-src 'none'; script-src/, why: "the plugin page's Content-Security-Policy, which names the vault: scheme (plugin_page.rs)" },
 ];
 
 interface Hit {

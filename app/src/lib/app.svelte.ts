@@ -24,6 +24,7 @@ import texmark from "./texmark/vendor/texmark.mjs";
 import { changes as heldChanges, wanted as heldWanted, wellFormed, TEXT_LIMIT, type Sent } from "./held";
 import type { SessionEndNews, SyncSetupArgs } from "./backend";
 import { PluginHost } from "./plugins";
+import { setLatexRenderer } from "./latex/render";
 import { coreCommands, type CoreHost } from "./corePlugins/core";
 import { CORE_PLUGINS } from "./corePlugins";
 
@@ -189,7 +190,17 @@ class App {
     toast: (m, kind) => this.toast(m, kind),
     notice: (m) => this.toast(m, "info", 0),
     disable: (file) => settings.update({ plugins: settings.value.plugins.filter((f) => f !== file) }),
+    // A plugin draws .tex files now (or the built-in converter again): pages on screen are drawn again.
+    // Only on the desktop: the web version has no plugin-page frame (see PluginFrame.svelte).
+    setLatexRenderer: isWeb
+      ? undefined
+      : (r) => {
+          setLatexRenderer(r && (async (path, src) => ({ ...(await r.render(path, src)), drawnBy: r.name })));
+          this.latexRendererSeq++;
+        },
   });
+  /** Bumped when what draws .tex files changes (a renderer plugin started or stopped). */
+  latexRendererSeq = $state(0);
 
   /** What core plugins can see and do (corePlugins/core.ts). */
   readonly coreHost: CoreHost = {

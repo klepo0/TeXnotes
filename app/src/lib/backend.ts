@@ -113,6 +113,8 @@ export const backend = {
   setPluginApproval: (file: string, approval: PluginApproval | null) => invoke<void>("set_plugin_approval", { file, approval }),
   /** A non-note file's text; null if it is too big or not text (a PDF, an archive). */
   readTextFile: (path: string) => invoke<string | null>("read_text_file", { path }),
+  /** Whether a renderer plugin may read `path`: no symlink leads it out of the notebook or into a hidden folder. */
+  pluginCanRead: (path: string) => invoke<boolean>("plugin_can_read", { path }),
   tags: () => invoke<TagCount[]>("tags"),
   /** Every note with an `aliases` property. */
   aliases: () => invoke<NoteAliases[]>("aliases"),

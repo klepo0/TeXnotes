@@ -3,8 +3,13 @@
   // made from the file, the files it \input-s, the author's .sty files and
   // the .bbl beside it (see latex/render.ts), and drawn again when any of
   // them changes on disk.
+  //
+  // A page a renderer plugin drew comes with the plugin's stylesheet and
+  // script: it is drawn in a sandboxed frame of its own (PluginFrame).
   import { untrack } from "svelte";
   import { app, type Tab } from "../app.svelte";
+  import { settings } from "../settings.svelte";
+  import PluginFrame from "./PluginFrame.svelte";
   import { backend } from "../backend";
   import { renderLatex, type LatexPage, type LatexSources } from "../latex/render";
   import { PageDrawer } from "../latex/watch";
@@ -15,6 +20,8 @@
   let failed = $state<string | null>(null);
   let showWarnings = $state(false);
   let scroller: HTMLDivElement;
+  let systemDark = $state(typeof matchMedia === "function" && matchMedia("(prefers-color-scheme: dark)").matches);
+  const scheme = $derived(settings.value.theme === "dark" || (settings.value.theme === "system" && systemDark) ? "dark" : "light");
 
   /** The notebook as it is now. Read outside any effect's tracking: only fileSeq starts a redraw. */
   function sources(): LatexSources {
@@ -32,9 +39,18 @@
     failed = error;
   });
 
-  // Another file in this tab: start from an empty page.
+  $effect(() => {
+    if (typeof matchMedia !== "function") return;
+    const q = matchMedia("(prefers-color-scheme: dark)");
+    const on = () => (systemDark = q.matches);
+    q.addEventListener("change", on);
+    return () => q.removeEventListener("change", on);
+  });
+
+  // Another file in this tab, or another renderer (a plugin turned on or off): start from an empty page.
   $effect(() => {
     const path = tab.path;
+    void app.latexRendererSeq;
     untrack(() => {
       page = null;
       void drawer.draw(path);
@@ -55,7 +71,10 @@
   $effect(() => {
     void app.imageFocus;
     const id = requestAnimationFrame(() => {
-      if (!app.renaming && !app.switcherOpen && !app.paletteOpen && !app.dialog && !app.settingsOpen && !app.historyFor) scroller?.focus({ preventScroll: true });
+      if (!app.renaming && !app.switcherOpen && !app.paletteOpen && !app.dialog && !app.settingsOpen && !app.historyFor) {
+        // A plugin's page scrolls inside its frame (PluginFrame focuses it once it is ready).
+        (scroller?.querySelector("iframe") ?? scroller)?.focus({ preventScroll: true });
+      }
     });
     return () => cancelAnimationFrame(id);
   });
@@ -75,7 +94,9 @@
 
 <div class="tex-view" data-testid="tex-view">
   <div class="bar">
-    <span class="info" title={tab.path}>{fileName(tab.path)}{page && page.files.length > 1 ? ` · ${page.files.length} files` : ""}</span>
+    <span class="info" title={tab.path}
+      >{fileName(tab.path)}{page && page.files.length > 1 ? ` · ${page.files.length} files` : ""}{page?.drawnBy ? ` · drawn by ${page.drawnBy}` : ""}</span
+    >
     {#if page && page.warnings.length}
       <button class="btn" aria-pressed={showWarnings} onclick={() => (showWarnings = !showWarnings)} data-testid="tex-warnings-toggle">
         {page.warnings.length} {page.warnings.length === 1 ? "warning" : "warnings"}
@@ -92,9 +113,16 @@
   {/if}
   <!-- Focusable so that the keys scroll the page. -->
   <!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-  <div class="scroller" bind:this={scroller} tabindex="0" role="document" aria-label={fileName(tab.path)} onclick={onClick}>
+  <div class="scroller" class:framed={page?.drawnBy != null} bind:this={scroller} tabindex="0" role="document" aria-label={fileName(tab.path)} onclick={onClick}>
     {#if failed}
       <p class="state" role="alert" data-testid="tex-failed">Could not show {fileName(tab.path)}: {failed}</p>
+    {:else if page && page.drawnBy != null}
+      <div class="plugin-doc" data-testid="tex-page" data-drawn-by={page.drawnBy}>
+        <!-- A new frame only for another plugin, stylesheet or script: a redraw keeps the frame and its scroll position. -->
+        {#key `${page.drawnBy}\n${page.css ?? ""}\n${page.script ?? ""}`}
+          <PluginFrame html={page.html} css={page.css ?? ""} script={page.script ?? ""} theme={scheme} label={fileName(tab.path)} />
+        {/key}
+      </div>
     {:else if page}
       <article class="md-render tex-doc" data-testid="tex-page">
         {@html page.html}
@@ -154,5 +182,12 @@
   }
   .state {
     padding: 24px;
+  }
+  .plugin-doc {
+    height: 100%;
+  }
+  /* The frame scrolls the plugin's page itself. */
+  .scroller.framed {
+    overflow: hidden;
   }
 </style>

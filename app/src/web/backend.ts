@@ -150,6 +150,8 @@ export const backend = {
     await kvSet(key, all);
   },
   readTextFile: async (path: string): Promise<string | null> => open().readText(path),
+  // No symlinks in a notebook kept in the browser. (Renderer plugins do not run here: see app.svelte.ts.)
+  pluginCanRead: async (path: string): Promise<boolean> => !path.split("/").some((p) => p.startsWith(".")),
   tags: async (): Promise<TagCount[]> => open().tags(),
   aliases: async (): Promise<NoteAliases[]> => open().aliases(),
   graph: async (includeUnresolved: boolean): Promise<GraphData> => open().graph(includeUnresolved),

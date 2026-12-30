@@ -33,6 +33,11 @@ export interface LatexPage {
   /** Files the page was made from, the main file first: a change to any of them draws it again. */
   files: string[];
   warnings: string[];
+  /** A plugin's stylesheet and script for this page: it is then drawn in a sandboxed frame (PluginFrame). */
+  css?: string;
+  script?: string;
+  /** The plugin that drew the page, if one did. */
+  drawnBy?: string;
 }
 
 /** Environments whose body LaTeX prints as it is: nothing in them is followed. */

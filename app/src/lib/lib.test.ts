@@ -183,7 +183,7 @@ import { backend } from "./backend";
 describe("plugins", () => {
   it("parses the header", () => {
     const m = parseManifest("x.js", "// @name Stamp\n// @description Adds a stamp\n// @permissions editor, read bogus\ncode()");
-    expect(m).toEqual({ file: "x.js", name: "Stamp", description: "Adds a stamp", permissions: ["editor", "read"] });
+    expect(m).toEqual({ file: "x.js", name: "Stamp", description: "Adds a stamp", permissions: ["editor", "read"], version: "", author: "", license: "", homepage: "" });
     expect(parseManifest("y.js", "code()").name).toBe("y");
   });
 
@@ -192,6 +192,7 @@ describe("plugins", () => {
     expect(permissionFor("notes.write")).toBe("write");
     expect(permissionFor("editor.replaceSelection")).toBe("editor");
     expect(permissionFor("ui.toast")).toBeNull();
+    expect(permissionFor("render.read")).toBe("render");
     expect(permissionFor("fs.delete")).toBeUndefined();
   });
 

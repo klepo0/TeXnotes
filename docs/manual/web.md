@@ -1,6 +1,6 @@
 # iPhone, iPad and other browsers (web version)
 
-TeXnotes also runs in a web browser, which is how it works on an iPhone or iPad. It is the same app as on the desktop (the editor, Live Preview, maths, theorems, references, LaTeX completion, search, links, tags, the graph and plugins), with two differences:
+TeXnotes also runs in a web browser, which is how it works on an iPhone or iPad. It is the same app as on the desktop (the editor, Live Preview, maths, theorems, references, LaTeX completion, search, links, tags, the graph and plugins), with two differences (and renderer plugins, such as the TeXglass plugin, draw `.tex` files only on the desktop: see [Plugins](plugins.md#renderer-plugins)):
 
 - **Notes are kept in the browser**, not in a folder. Each browser has its own notebooks, private to it.
 - **Sync goes through GitHub's web API**, with an access token, to the same kind of repository the desktop app syncs with. Connect the phone and the computer to the same repository and they share the notes.
