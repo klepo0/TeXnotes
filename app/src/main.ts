@@ -3,6 +3,7 @@ import "./app.css";
 import "katex/dist/katex.min.css";
 import "./markdown.css";
 import "./texmark.css";
+import "./latex.css";
 import App from "./App.svelte";
 
 // The web version (vite build --mode web): service worker and storage.

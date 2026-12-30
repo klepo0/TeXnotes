@@ -7,6 +7,7 @@
   import Preview from "./Preview.svelte";
   import GraphView from "./GraphView.svelte";
   import ImageView from "./ImageView.svelte";
+  import TexView from "./TexView.svelte";
   import MobileToolbar from "./MobileToolbar.svelte";
 
   let host: HTMLDivElement;
@@ -92,6 +93,10 @@
       {#key app.active.id}
         <div class="preview-wrap"><ImageView tab={app.active} /></div>
       {/key}
+    {:else if app.active?.kind === "tex"}
+      {#key app.active.id}
+        <div class="preview-wrap"><TexView tab={app.active} /></div>
+      {/key}
     {:else if app.active && !app.active.loading && (app.active.mode === "preview" || app.active.mode === "split")}
       <div class="preview-wrap">
         <Preview tab={app.active} />
@@ -164,6 +169,7 @@
   .mode-preview .editor,
   .mode-graph .editor,
   .mode-image .editor,
+  .mode-tex .editor,
   .mode-none .editor {
     display: none;
   }

@@ -22,11 +22,19 @@ Images (PNG, JPEG, GIF, WebP, AVIF, SVG, BMP and ICO) open in a tab inside Cairn
 
 The tab shrinks an image that is larger than the tab to fit it; Actual size, or a click on the image, shows it at full size, and the arrow keys scroll it. An SVG is shown only as an image, so scripts in it never run. The tab loads the image again when it changes on disk, follows it when it is renamed or moved, and closes when it is deleted, and the right sidebar lists the notes that link to it. Image tabs are not reopened when Cairn starts again.
 
+## LaTeX files
+
+A LaTeX file (`.tex`, `.ltx` or `.latex`) opens in a tab of its own as a drawn page, on the desktop and on Android: from the file tree, the quick switcher (once you type), or a link. The page shows the title block and abstract, numbered sections, theorems, equations and figures, references and citations that jump to what they name, footnotes, lists and tables, with the maths drawn by KaTeX and the file's own `\newcommand`s.
+
+A paper split into several files is drawn whole: `\input`, `\include` and `\subfile` bring in other files of the notebook, found from the main file's folder as `pdflatex` run there finds them, and so do your own packages beside it (`\usepackage{mymacros}` with `mymacros.sty` there). In place of `\bibliography{…}` the page shows the `.bbl` file that BibTeX left next to the main file (`paper.bbl` for `paper.tex`). `\includegraphics` shows PNG, JPEG, SVG, GIF and WebP images of the notebook, also when the paper names `plot.pdf` and `plot.png` is beside it; other figures show their file name.
+
+The tab is read only: edit the file in another editor, or with Open in default app in its tab. The page is drawn again when the file, or a file it brings in, changes on disk, so it follows your edits as you save. The button above the page lists what TeXnotes could not draw or find, such as an unknown command or a missing `\input` file. TikZ pictures and many packages are not drawn: the page is for reading a paper beside your notes, and Build PDF or your own LaTeX gives the real layout. The converter is the MIT-licensed version of [TeXglass](https://github.com/klepo0/TeXglass), its last version before November 2026.
+
 ## Other files
 
-On the desktop, a file that is neither a note nor one of the image types above, such as a PDF or a TIFF or HEIC photo, opens in the system's default app from a link, from the card of an embedded file, or from the file tree (click it, or choose Open in default app in its menu). An image of the types above opens there with Open in default app, in its tab or in its menu in the file tree.
+On the desktop, a file that is neither a note, a LaTeX file nor one of the image types above, such as a PDF or a TIFF or HEIC photo, opens in the system's default app from a link, from the card of an embedded file, or from the file tree (click it, or choose Open in default app in its menu). An image of the types above opens there with Open in default app, in its tab or in its menu in the file tree.
 
-Cairn does this only for documents, images, audio, video, archives and a few text formats (txt, log, csv, tsv, rtf, svg, json, yaml, yml, ics, vcf). It refuses any other type (programs, scripts, web pages, XML, macro-enabled Office files) and text files marked as executable, and suggests Reveal in file manager instead. On Android, Cairn cannot open files in other apps yet, images included.
+Cairn does this only for documents, images, audio, video, archives and a few text formats (txt, log, csv, tsv, rtf, svg, json, yaml, yml, ics, vcf, tex, ltx, latex, bib). It refuses any other type (programs, scripts, web pages, XML, macro-enabled Office files) and text files marked as executable, and suggests Reveal in file manager instead. On Android, Cairn cannot open files in other apps yet, images included.
 
 ## Settings and hidden folders
 

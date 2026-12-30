@@ -12,6 +12,7 @@ TeXnotes is based on [Cairn](https://github.com/lucas-pospor/cairn) by Lucas Pos
 - **Theorems, numbered like the PDF.** `::: theorem [Title] {#thm:x}` … `:::` (or `\begin{theorem}`) shows "Theorem 1.2 (Title)." Theorem kinds share one counter within the section, sections are numbered in `.tmd` notes, and labelled equations get (1), (2), … as LaTeX numbers them.
 - **References.** `@thm:x`, `\cref{…}`, `\ref{…}` and `\eqref{…}` show "Theorem 1.2", "Section 3" or "(4)" and jump there; citations `[@key, p. 3]` and `\cite{…}` show their keys; `^[…]` and `\footnote{…}` become footnotes.
 - **Export to LaTeX and Build PDF.** The commands *Export to LaTeX* and *Build PDF with LaTeX* (Ctrl+Shift+B) turn the note into a full LaTeX document with [texmark.js](https://github.com/klepo0/texmark), the same converter as the TeXmark VS Code extension. Build PDF uses `latexmk` from your own TeX Live or MiKTeX and puts the PDF next to the note.
+- **Read LaTeX papers.** A `.tex` file opens as a drawn page, with its `\input` files, macros, numbering, references and reference list, so a paper sits beside your notes. See [LaTeX files](docs/manual/notebooks-and-files.md#latex-files).
 - **AI apps (MCP).** Claude Desktop, Claude Code, Cursor, VS Code and other AI apps on your computer can search and read a notebook through TeXnotes' MCP server, find its theorems, labels and citations, and, if you allow it, edit notes, export them and build their PDFs, asking you before each change. See [AI apps (MCP)](docs/manual/ai-apps.md).
 
 ## Screenshots

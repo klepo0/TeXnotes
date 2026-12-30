@@ -13,7 +13,7 @@ import { FakeGitHub } from "../src/web/fakeGithub.ts";
 const { chromium, devices } = createRequire(import.meta.url)("playwright");
 const shots = process.argv[2] ?? null;
 const port = 4179;
-const server = spawn("npx", ["vite", "preview", "--mode", "web", "--outDir", "dist-web", "--port", String(port), "--strictPort"], { stdio: "pipe" });
+const server = spawn("npx", ["vite", "preview", "--mode", "web", "--outDir", "dist-web", "--port", String(port), "--strictPort"], { stdio: "ignore", detached: true });
 const fail = (msg: string) => {
   console.error("FAIL:", msg);
   process.exitCode = 1;
@@ -106,5 +106,10 @@ try {
   console.log(process.exitCode ? "FAILED" : "ok: web version works end to end");
   await browser.close();
 } finally {
-  server.kill();
+  // npx runs vite as its own child: stop the whole group, or vite keeps running (and this script with it).
+  try {
+    process.kill(-server.pid!, "SIGTERM");
+  } catch {
+    server.kill();
+  }
 }

@@ -12,7 +12,7 @@ import { templateEdit } from "./frontmatter";
 import { buildTree } from "./tree";
 import { noteExtensions, livePreviewExtension, diskChange, refreshLinks, linkAtCursor, type EditorHooks } from "./editor/setup";
 import { refreshEmbeds } from "./editor/livePreview";
-import { NOTE_EXT, NOTE_EXT_RE, displayName, extension, isImage, isInside, isMarkdown, isSameOrInside, join, parent, rebase, fileName, resolveRelative } from "./paths";
+import { NOTE_EXT, NOTE_EXT_RE, displayName, extension, isImage, isInside, isLatex, isMarkdown, isSameOrInside, join, parent, rebase, fileName, resolveRelative } from "./paths";
 import { openTarget } from "./opening";
 import { errorMessage, isCoreError, type Change, type FileStat, type LinkKind, type NoteAliases, type SyncStatus, type VaultInfo } from "./types";
 import { FONT_NAMES, settings } from "./settings.svelte";
@@ -38,7 +38,8 @@ const HOLD_MAX_MS = 1000;
 const MAX_TOASTS = 5;
 let nextTabId = 1;
 
-export type TabKind = "note" | "graph" | "image";
+/** A note, the graph, an image, or a LaTeX file drawn as a page (read only). */
+export type TabKind = "note" | "graph" | "image" | "tex";
 
 export class Tab {
   readonly id = nextTabId++;
@@ -139,6 +140,8 @@ class App {
   selSeq = $state(0);
   /** Bumped to ask the image view for the keyboard focus. */
   imageFocus = $state(0);
+  /** Bumped with each batch of changes to the notebook's files: an open LaTeX page reads its files again. */
+  fileSeq = $state(0);
   /** For each image file changed since the vault opened, the number of that change (see imageSrc). */
   private imageChanges = new SvelteMap<string, number>();
   private imageChangeCount = 0;
@@ -500,6 +503,10 @@ class App {
           this.tabs.push(new Tab("", "graph"));
           continue;
         }
+        if (t.kind === "tex") {
+          if (exists.has(t.path) && isLatex(t.path)) this.tabs.push(new Tab(t.path, "tex"));
+          continue;
+        }
         // A kind this version does not know, and images (a note tab whose
         // file was renamed to one), are left out.
         if ((t.kind && t.kind !== "note") || !exists.has(t.path) || isImage(t.path)) continue;
@@ -519,6 +526,7 @@ class App {
   // ---------- changes from disk or from our own commands ----------
 
   private handleChanges(changes: Change[]) {
+    if (changes.length) this.fileSeq++;
     for (const c of changes) {
       if (c.type === "renamed") {
         if (c.entry.kind === "file") {
@@ -534,6 +542,7 @@ class App {
           t.path = rebase(t.path, c.from, c.entry.path);
           // Renamed to a name that is not an image's (it is never dirty).
           if (t.kind === "image" && !isImage(t.path)) this.closeTab(t, { skipSave: true });
+          else if (t.kind === "tex" && !isLatex(t.path)) this.closeTab(t, { skipSave: true });
         }
         for (const d of [...this.expanded]) {
           if (isSameOrInside(d, c.from)) {
@@ -717,8 +726,8 @@ class App {
    */
   async openNote(path: string, opts: { newTab?: boolean; line?: number; heading?: string | null } = {}) {
     const target = openTarget(path, isMobile);
-    if (target === "image") {
-      this.openImage(path, opts.newTab);
+    if (target === "image" || target === "tex") {
+      this.openViewer(path, target, opts.newTab);
       return;
     }
     if (target !== "note") {
@@ -1299,20 +1308,27 @@ class App {
    * active tab if it is an image tab (unless `newTab`), else a new tab.
    */
   openImage(path: string, newTab = false) {
-    let tab = this.tabs.find((t) => t.kind === "image" && t.path === path);
+    this.openViewer(path, "image", newTab);
+  }
+
+  /** An image or a LaTeX page, in a tab of that kind (see openImage). */
+  private openViewer(path: string, kind: "image" | "tex", newTab = false) {
+    let tab = this.tabs.find((t) => t.kind === kind && t.path === path);
     if (!tab) {
       const current = this.active;
-      if (current?.kind === "image" && !newTab) {
+      if (current?.kind === kind && !newTab) {
         current.path = path;
         current.actualSize = false;
         tab = current;
       } else {
-        tab = new Tab(path, "image");
+        tab = new Tab(path, kind);
         this.tabs.push(tab);
       }
     }
     this.activate(tab);
-    // Small screen: close the drawer the image was chosen from.
+    // A LaTeX page is kept in the session; an image is not (see saveSession).
+    if (kind === "tex") this.saveSession();
+    // Small screen: close the drawer the file was chosen from.
     if (this.narrow) this.leftOpen = this.rightOpen = false;
     this.imageFocus++;
   }
@@ -1736,7 +1752,7 @@ class App {
     this.renaming = null;
     // Back to the editor or the image; on a small screen the drawer stays open over it and the tree keeps focus.
     if (!this.narrow) {
-      if (this.active?.kind === "image") this.imageFocus++;
+      if (this.active?.kind === "image" || this.active?.kind === "tex") this.imageFocus++;
       else queueMicrotask(() => this.view?.focus());
     }
     const entry = this.entries.find((e) => e.path === from);

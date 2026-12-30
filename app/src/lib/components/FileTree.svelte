@@ -1,7 +1,7 @@
 <script lang="ts">
   import { app } from "../app.svelte";
   import { flatten, type TreeNode } from "../tree";
-  import { displayName, fileName, isImage, isInside, isMarkdown, parent } from "../paths";
+  import { displayName, fileName, isImage, isInside, isLatex, isMarkdown, parent } from "../paths";
   import ContextMenu, { type MenuItem } from "./ContextMenu.svelte";
   import Icon from "./Icon.svelte";
   import { restoreFocus } from "../modal";
@@ -150,7 +150,7 @@
     const items: MenuItem[] = [];
     const dir = node ? (node.kind === "dir" ? node.path : parent(node.path)) : "";
     if (node) selected = node.path;
-    if (node?.kind === "file" && (isMarkdown(node.path) || isImage(node.path))) {
+    if (node?.kind === "file" && (isMarkdown(node.path) || isImage(node.path) || isLatex(node.path))) {
       items.push({ label: "Open in new tab", action: () => app.openNote(node.path, { newTab: true }) });
     }
     if (node?.kind === "file" && !isMarkdown(node.path) && (!app.isMobile || app.isWeb)) {
