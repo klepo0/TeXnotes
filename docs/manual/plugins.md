@@ -52,7 +52,7 @@ The comment lines at the top of a plugin file describe it:
 
 ## Renderer plugins
 
-A plugin with the `render` permission can draw the notebook's LaTeX files (`.tex`, `.ltx`, `.latex`) in place of TeXnotes' own converter:
+A plugin with the `render` permission can draw the notebook's LaTeX files (`.tex`, `.ltx`, `.latex`) in place of TeXnotes' own converter, in the desktop app (the [web version](web.md) keeps its own converter, and says so when such a plugin starts):
 
 ```js
 // @name My LaTeX drawer

@@ -66,7 +66,7 @@ Version 1.3.0 has been tried by hand on Windows 11, on a 1920 by 1080 screen at 
 ## macOS and iOS
 
 - Cairn has not been built, tested or run on macOS, CI does not cover it, and releases have no macOS build.
-- There is no iOS app.
+- There is no iOS app. On an iPhone or iPad, use the web version from the Home Screen: see [iPhone, iPad and other browsers](web.md), which also lists what it cannot do.
 
 ## Android
 

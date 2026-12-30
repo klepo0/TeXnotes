@@ -19,7 +19,7 @@ import { FONT_NAMES, settings } from "./settings.svelte";
 import { commands, displayCombo, isMac as macPlatform } from "./commands";
 import { toggleWrap, toggleTask, insertWikilink } from "./editor/format";
 import { lineBreaksOf, textWithLineBreaks } from "./editor/lineBreaks";
-import { isMobile, isWindows, narrowQuery } from "./platform";
+import { isMobile, isWeb, isWindows, narrowQuery } from "./platform";
 import texmark from "./texmark/vendor/texmark.mjs";
 import { changes as heldChanges, wanted as heldWanted, wellFormed, TEXT_LIMIT, type Sent } from "./held";
 import type { SessionEndNews, SyncSetupArgs } from "./backend";
@@ -167,6 +167,7 @@ class App {
   private opener: Element | null = null;
   readonly isMac = isMac;
   readonly isMobile = isMobile;
+  readonly isWeb = isWeb;
   /** Small screen: sidebars are drawers over the editor. */
   narrow = $state(narrowQuery()?.matches ?? false);
 
@@ -190,10 +191,13 @@ class App {
     notice: (m) => this.toast(m, "info", 0),
     disable: (file) => settings.update({ plugins: settings.value.plugins.filter((f) => f !== file) }),
     // A plugin draws .tex files now (or the built-in converter again): pages on screen are drawn again.
-    setLatexRenderer: (r) => {
-      setLatexRenderer(r && (async (path, src) => ({ ...(await r.render(path, src)), drawnBy: r.name })));
-      this.latexRendererSeq++;
-    },
+    // Only on the desktop: the web version has no plugin-page frame (see PluginFrame.svelte).
+    setLatexRenderer: isWeb
+      ? undefined
+      : (r) => {
+          setLatexRenderer(r && (async (path, src) => ({ ...(await r.render(path, src)), drawnBy: r.name })));
+          this.latexRendererSeq++;
+        },
   });
   /** Bumped when what draws .tex files changes (a renderer plugin started or stopped). */
   latexRendererSeq = $state(0);
@@ -1352,7 +1356,7 @@ class App {
 
   /** Open a non-note file with the system's default app. */
   async openAttachment(path: string) {
-    if (isMobile) {
+    if (isMobile && !isWeb) {
       this.toast(`${fileName(path)} is an attachment. On Android, TeXnotes cannot open attachments in other apps yet.`);
       return;
     }
@@ -1618,7 +1622,7 @@ class App {
         id: "note:reveal",
         name: "Reveal current note in file manager",
         run: () => void (this.active && this.revealInFileManager(this.active.path)),
-        available: () => this.active?.kind === "note" && !isMobile,
+        available: () => this.active?.kind === "note" && !isMobile && !isWeb,
       },
       {
         id: "texmark:export-latex",
@@ -1631,13 +1635,13 @@ class App {
         name: "Build PDF with LaTeX",
         run: () => void this.buildPdf(),
         defaultKeys: ["Mod+Shift+B"],
-        available: () => this.active?.kind === "note" && !isMobile,
+        available: () => this.active?.kind === "note" && !isMobile && !isWeb,
       },
       {
         id: "ai:copy-mcp-setup",
         name: "Copy setup for AI apps (MCP)",
         run: () => void this.copyMcpSetup(),
-        available: () => this.vault !== null && !isMobile,
+        available: () => this.vault !== null && !isMobile && !isWeb,
       },
       {
         id: "tab:close",

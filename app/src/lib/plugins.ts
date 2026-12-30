@@ -667,6 +667,11 @@ export class PluginHost {
           this.api.toast(`${label()} does not have the "render" permission, so it cannot draw .tex files.`, "error");
           return;
         }
+        if (!this.api.setLatexRenderer) {
+          // The web version has no locked-down frame to draw a plugin's page in (PluginFrame).
+          this.api.toast(`${label()} draws .tex files, which plugins can do only in the desktop app. TeXnotes' own converter draws them here.`, "info");
+          return;
+        }
         const css = String(m.css ?? "");
         const script = String(m.script ?? "");
         if (css.length > MAX_CSS || script.length > MAX_CSS) return;

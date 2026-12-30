@@ -206,6 +206,13 @@ describe("renderer plugins", () => {
     expect([...files]).toEqual(["ok.tex"]);
   });
 
+  it("where the app has no frame for plugin pages (the web version), the built-in converter stays and a toast says so", async () => {
+    config.set("plugins/tex.js", RENDERER);
+    const host = new PluginHost({ notePaths: () => [], activePath: () => null, getSelection: () => null, replaceSelection: () => false, toast: (m) => toasts.push(m) });
+    await startReal(host, ["tex.js"]);
+    expect(toasts.join(" ")).toMatch(/only in the desktop app/);
+  });
+
   it("cannot read anything outside a page it is drawing", async () => {
     config.set("plugins/tex.js", RENDERER);
     const host = makeHost();

@@ -1,6 +1,6 @@
 # TeXnotes manual
 
-TeXnotes is a local-first notes app for mathematics, for Linux, Windows and Android. A notebook is an ordinary folder of `.tmd` and `.md` files, and the app reads and writes those files directly. Sync between your devices is optional, through a Git repository such as a private one on GitHub.
+TeXnotes is a local-first notes app for mathematics, for Linux, Windows and Android, and in a web browser for iPhone and iPad. A notebook is an ordinary folder of `.tmd` and `.md` files, and the app reads and writes those files directly. Sync between your devices is optional, through a Git repository such as a private one on GitHub.
 
 TeXnotes is based on [Cairn](https://github.com/lucas-pospor/cairn). The page on TeXmark is new; the other pages come from Cairn's manual, and where they say "Cairn" they mean this app.
 
@@ -16,6 +16,7 @@ TeXnotes is based on [Cairn](https://github.com/lucas-pospor/cairn). The page on
 - [Core plugins](core-plugins.md): Templates, Daily notes, Unique note creator, Random note.
 - [Plugins](plugins.md): write a plugin, its API, turning it on.
 - [Android](android.md): install the APK, notebooks on a phone, sync on the local network.
+- [iPhone, iPad and other browsers](web.md): the web version, on the Home Screen, synced through GitHub.
 - [Windows](windows.md): the installer, app data, deleted notes, the log, file names.
 - [Building from source](building.md): build the desktop app and the Android app.
 - [Known limits](known-limits.md): what Cairn does not do yet, or does differently.

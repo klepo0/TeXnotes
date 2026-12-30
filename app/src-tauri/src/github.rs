@@ -10,7 +10,7 @@ use texnotes_git::SyncError;
 
 /// The TeXnotes GitHub App's client ID. Empty: Sign in with GitHub is not
 /// offered, and sync takes an access token only.
-pub const CLIENT_ID: &str = "";
+pub const CLIENT_ID: &str = "Iv23lihRr11qvBfs930k";
 /// The app's address name on GitHub (github.com/apps/<slug>).
 pub const APP_SLUG: &str = "texnotes";
 
