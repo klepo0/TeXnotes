@@ -9,7 +9,7 @@ The web version needs nothing from the network once it has opened, except GitHub
 
 ## Where it is
 
-There is a preview at https://klepo0.github.io/TeXnotes/, **for trying it with notes you can lose only**. Do not connect it to the repository with your real notes, and do not give it an access token for one. A web browser keeps one website's data apart from another's by its address up to the first `/` (its origin), so every site at `klepo0.github.io`, such as the TeXglass viewer, could read what the preview keeps: notes and the token. No such problem has been seen; it is a matter of how the sites are put up. Once the web version has an address of its own, this page will give it.
+The web version is at **https://texnotes-app.github.io/**. It has that address to itself: a web browser keeps one website's data apart from another's by its address up to the first `/` (its origin), and no other site is served from `texnotes-app.github.io`, so no other site can read the notes and the token it keeps.
 
 You can also put it up yourself, at an address of its own: see [Building and hosting it](#building-and-hosting-it).
 
@@ -44,4 +44,4 @@ The token is kept in the browser on this device and sent only to `api.github.com
 
 ## Building and hosting it
 
-`npm run build:web` in `app/` builds the web version into `app/dist-web/`: plain files that any static web host can serve. The `Web version` workflow (`.github/workflows/pages.yml`) builds it on every push to `main` and publishes it to GitHub Pages at https://klepo0.github.io/TeXnotes/, the preview above. Served from an address of its own (its own domain or subdomain), the same files are safe for real notes. `npm run dev:web` serves it for development at http://localhost:1430/. The browser backend is in `app/src/web/`; the build puts it in place of the one that talks to the desktop app (`app/src/lib/backend.ts`), so the rest of the app is the same code. See [Building from source](building.md#web-version).
+`npm run build:web` in `app/` builds the web version into `app/dist-web/`: plain files that any static web host can serve. The site at https://texnotes-app.github.io/ is built from `main` by a workflow in the [texnotes-app/texnotes-app.github.io](https://github.com/texnotes-app/texnotes-app.github.io) repository, within an hour of each change (or at once when run by hand). To put it up yourself, serve those files from an address of its own (its own domain or subdomain): a site that shares its origin with other pages shares its notes and token with them. `npm run dev:web` serves it for development at http://localhost:1430/. The browser backend is in `app/src/web/`; the build puts it in place of the one that talks to the desktop app (`app/src/lib/backend.ts`), so the rest of the app is the same code. See [Building from source](building.md#web-version).

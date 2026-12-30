@@ -91,6 +91,6 @@ The web version (for iPhone, iPad and other browsers, see [iPhone, iPad and othe
 cd app && npm ci && npm run build:web
 ```
 
-It goes to `app/dist-web/`, a folder of plain files that any static web host serves (GitHub Pages, for example); open `index.html` through the host, not from the disk, since the service worker needs `http://localhost` or `https://`. `npm run dev:web` serves it with live reload at http://localhost:1430/. The `Web version` workflow publishes `main`'s build to https://klepo0.github.io/TeXnotes/ on every push, as a preview for notes you can lose (see [Where it is](web.md#where-it-is)).
+It goes to `app/dist-web/`, a folder of plain files that any static web host serves (GitHub Pages, for example); open `index.html` through the host, not from the disk, since the service worker needs `http://localhost` or `https://`. `npm run dev:web` serves it with live reload at http://localhost:1430/. https://texnotes-app.github.io/ is built from `main` by the texnotes-app/texnotes-app.github.io repository (see [Where it is](web.md#where-it-is)).
 
 `npm run e2e:web` builds it and walks through it on an iPhone-sized screen in Chromium: create a notebook, connect sync, get notes, edit one, sync it back, open it offline. It answers `api.github.com` with the stand-in for GitHub in `app/src/web/fakeGithub.ts`, so it needs no account. It uses Playwright as installed on the computer (`npm install -g playwright` and `npx playwright install chromium`, then run it with `NODE_PATH` set to `npm root -g`); pass a folder after `--` to save screenshots there.
