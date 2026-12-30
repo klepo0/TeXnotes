@@ -9,7 +9,7 @@ The web version needs nothing from the network once it has opened, except GitHub
 
 ## Where it is
 
-The web version is at **https://texnotes-app.github.io/**. It has that address to itself: a web browser keeps one website's data apart from another's by its address up to the first `/` (its origin), and no other site is served from `texnotes-app.github.io`, so no other site can read the notes and the token it keeps.
+The web version is to be at **https://texnotes-app.github.io/**. **Not yet:** until its first build is published there, that address shows a placeholder page, not the app; this note goes once it serves the app. The address has that address to itself: a web browser keeps one website's data apart from another's by its address up to the first `/` (its origin), and no other site is served from `texnotes-app.github.io`, so no other site can read the notes and the token it keeps.
 
 You can also put it up yourself, at an address of its own: see [Building and hosting it](#building-and-hosting-it).
 
