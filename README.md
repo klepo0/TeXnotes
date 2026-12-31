@@ -28,7 +28,7 @@ The manual is in [docs/manual](docs/manual/README.md). [Writing in TeXmark](docs
 
 On Windows 10 or 11, download `TeXnotes_<version>_x64-setup.exe` from the [releases page](https://github.com/klepo0/TeXnotes/releases) and run it. The installer is not signed yet, so Windows SmartScreen warns about it: choose More info, then Run anyway. [Windows](docs/manual/windows.md) has the details. Linux and Android builds are not released yet; build them yourself as below.
 
-On an iPhone or iPad, use the web version: open https://texnotes-app.github.io/ in Safari (coming soon: until its first build is published, that address shows a placeholder) and add it to the Home Screen, then connect it to the GitHub repository your computer syncs with. See [iPhone, iPad and other browsers](docs/manual/web.md).
+On an iPhone or iPad, use the web version: open https://texnotes-app.github.io/ in Safari and add it to the Home Screen, then connect it to the GitHub repository your computer syncs with. See [iPhone, iPad and other browsers](docs/manual/web.md).
 
 ## Building
 
