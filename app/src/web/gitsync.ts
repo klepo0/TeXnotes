@@ -456,7 +456,7 @@ export class GitHubSync {
   }
 
   /** Bring the notebook from `old` (what the scan saw) to `next`, never over an edit made since. */
-  private async apply(old: Tree, next: Tree, conflicts: string[]): Promise<number> {
+  private async apply(old: Tree, next: Tree, theirs: Tree, folders: ReadonlySet<string>, conflicts: string[]): Promise<number> {
     let pulled = 0;
     const paths = new Set([...Object.keys(old), ...Object.keys(next)]);
     const writes: [string, string | null, string][] = [];
@@ -465,21 +465,24 @@ export class GitHubSync {
       const after = next[p] && applicable(p, next[p][1]) ? next[p] : undefined;
       if (before?.[0] === after?.[0]) continue;
       if (before && !after) {
-        if (await this.vault.syncDelete(p, before[0])) pulled++;
+        if (await this.vault.syncDelete(p, before[0], folders)) pulled++;
       } else if (after) writes.push([p, before?.[0] ?? null, after[0]]);
     }
     for (const [p, before, after] of writes) {
       if (this.cancelled) throw new SyncError("sync was cancelled");
       const data = await this.data(after);
-      const r = await this.vault.syncWrite(p, data, before);
+      const r = await this.vault.syncWrite(p, data, before, true, folders);
       if (r === "ok") {
         pulled++;
         continue;
       }
-      if (r === "conflict" && this.vault.oidOf(p) === after) continue;
-      // A missing file may have been moved or deleted since the scan.
-      // Preserve the incoming bytes without recreating the old path.
-      conflicts.push(await this.saveConflict(p, data, next));
+      // A clean merge can include a draft the user has since discarded.
+      // Keep the remote bytes. A generated conflict path has no remote entry.
+      const incoming = theirs[p]?.[0] ?? after;
+      const current = this.vault.oidOf(p);
+      if (current === after || current === incoming) continue;
+      const remoteData = incoming === after ? data : await this.data(incoming);
+      conflicts.push(await this.saveConflict(p, remoteData, next));
       pulled++;
     }
     return pulled;
@@ -573,11 +576,20 @@ export class GitHubSync {
         else if (cmp.status === 404) base = {};
       }
       const ours = this.scan(base);
+      // Remember existing ancestors before merge() starts fetching blobs.
+      // New subfolders can be created, but moved or deleted ones must stay gone.
+      const folders = new Set<string>();
+      for (const [p, entry] of Object.entries(theirs)) {
+        if (ours[p] || sameEntry(base[p], entry) || !applicable(p, entry[1])) continue;
+        for (let d = parent(p); d && !folders.has(d); d = parent(d)) {
+          if (this.vault.kindOf(d) === "dir") folders.add(d);
+        }
+      }
       const hadFiles = Object.entries(st.tree).some(([p, v]) => applicable(p, v[1]));
       if (hadFiles && !Object.entries(ours).some(([p, v]) => applicable(p, v[1])))
         throw new SyncError("the notebook looks empty, so nothing was synced. If you deleted every note on purpose, add a note and sync again");
       const next = await this.merge(base, ours, theirs, conflicts);
-      pulled += await this.apply(ours, next, conflicts);
+      pulled += await this.apply(ours, next, theirs, folders, conflicts);
       // The notebook has taken the branch as it is now: that is what both
       // sides share from here on. A retry (or the next sync) compares with
       // it, so what was just pulled is not taken for an edit made here, and

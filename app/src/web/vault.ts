@@ -340,13 +340,15 @@ export class WebVault {
   }
 
   /** Sync: write over the version `expect` (null: only where nothing is). */
-  async syncWrite(path: string, data: Uint8Array, expect: string | null, bySync = true): Promise<"ok" | "conflict" | "blocked"> {
+  async syncWrite(path: string, data: Uint8Array, expect: string | null, bySync = true, keepFolders?: ReadonlySet<string>): Promise<"ok" | "conflict" | "blocked"> {
     const e = this.entries.get(path);
     if (expect === null ? e : e?.oid !== expect) return "conflict";
     const put: Entry[] = [];
     const changes: Change[] = [];
     try {
       this.parents(path, Date.now(), put, changes);
+      // A folder present at scan time must not be created again by this pull.
+      if (put.some((e) => keepFolders?.has(e.path))) return "blocked";
     } catch {
       return "blocked";
     }
@@ -359,12 +361,13 @@ export class WebVault {
   }
 
   /** Sync: delete `path` if it still has the version `expect`, and the folders that leaves empty. */
-  async syncDelete(path: string, expect: string): Promise<boolean> {
+  async syncDelete(path: string, expect: string, keepFolders?: ReadonlySet<string>): Promise<boolean> {
     const e = this.entries.get(path);
     if (!e || e.kind !== "file" || e.oid !== expect) return false;
     const del = [path];
     const changes: Change[] = [{ type: "deleted", path, kind: "file" }];
     for (let d = parent(path); d; d = parent(d)) {
+      if (keepFolders?.has(d)) break; // an incoming addition still needs it
       const children = [...this.entries.keys()].filter((p) => isInside(p, d) && !del.includes(p));
       if (children.length) break;
       del.push(d);
