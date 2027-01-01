@@ -1,4 +1,4 @@
-// Copied from klepo0/texmark (texmark.js, commit 6f0d15f) by scripts/vendor-texmark.mjs.
+// Copied from klepo0/texmark (texmark.js, commit cd0233d) by scripts/vendor-texmark.mjs.
 // Do not edit here: change texmark.js in that repository and copy it again.
 const module = { exports: {} };
 /*!
@@ -153,8 +153,9 @@ const module = { exports: {} };
 
   function findUnescaped(s, needle, from) {
     for (let j = from; j < s.length; j++) {
-      if (s[j] === '\\') { j++; continue; }
+      // Match first, so that needles starting with a backslash (\] and \)) are found.
       if (s.startsWith(needle, j)) return j;
+      if (s[j] === '\\') j++;
     }
     return -1;
   }
