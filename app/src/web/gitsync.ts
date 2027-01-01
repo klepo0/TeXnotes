@@ -401,6 +401,9 @@ export class GitHubSync {
     for (const f of this.vault.files()) {
       if (isHidden(f.path)) continue;
       tree[f.path] = [f.oid, base[f.path]?.[1] === "100755" ? "100755" : "100644"];
+      // An unsent blob may disappear from the vault during the pull. Keep
+      // its bytes for this scan's merge and push; GitHub may not have it.
+      if (f.oid !== base[f.path]?.[0]) this.blobs.set(f.oid, this.vault.readBytes(f.path));
     }
     for (const [p, v] of Object.entries(base)) if (!tree[p] && !applicable(p, v[1])) tree[p] = v;
     return tree;
@@ -468,22 +471,30 @@ export class GitHubSync {
     for (const [p, before, after] of writes) {
       if (this.cancelled) throw new SyncError("sync was cancelled");
       const data = await this.data(after);
-      let r = await this.vault.syncWrite(p, data, before);
-      if (r === "conflict" && before !== null && !this.vault.has(p)) r = await this.vault.syncWrite(p, data, null);
+      const r = await this.vault.syncWrite(p, data, before);
       if (r === "ok") {
         pulled++;
         continue;
       }
       if (r === "conflict" && this.vault.oidOf(p) === after) continue;
-      // Edited here since the scan, or a file of this device is where the incoming file needs a folder.
-      const near = r === "blocked" ? p.replace(/\//g, " - ") : p;
-      const c = this.vault.freePath(conflictName(near, this.state!.settings.device), (x) => x in next);
-      if ((await this.vault.syncWrite(c, data, null)) === "ok") {
-        conflicts.push(c);
-        pulled++;
-      }
+      // A missing file may have been moved or deleted since the scan.
+      // Preserve the incoming bytes without recreating the old path.
+      conflicts.push(await this.saveConflict(p, data, next));
+      pulled++;
     }
     return pulled;
+  }
+
+  private async saveConflict(path: string, data: Uint8Array, next: Tree): Promise<string> {
+    const dir = parent(path);
+    for (let attempt = 0; attempt < ROUNDS; attempt++) {
+      const near = dir && this.vault.kindOf(dir) !== "dir" ? path.replace(/\//g, " - ") : path;
+      const c = this.vault.freePath(conflictName(near, this.state!.settings.device), (x) => x in next);
+      if ((await this.vault.syncWrite(c, data, null)) === "ok") return c;
+      // Another tab may have taken the name. syncWrite refreshed our view.
+    }
+    // Advancing the sync base without a copy could lose the incoming version.
+    throw new SyncError(`could not save a conflict copy of ${path}; sync again`);
   }
 
   private message(from: Tree, to: Tree): string {
@@ -492,11 +503,16 @@ export class GitHubSync {
     return `${list} (from ${this.state!.settings.device || "TeXnotes"})`;
   }
 
-  /** Send `next` as a commit on top of `remote` (tree `remoteTree`). False if someone pushed first. */
+  /** Send `next` on top of `remote`. False if we need a fresh scan. */
   private async push(remote: { sha: string | null; empty: boolean }, theirs: Tree, remoteTreeSha: string | null, next: Tree): Promise<boolean> {
     const s = this.state!.settings;
     const repo = this.repoPath();
     const changed = [...new Set([...Object.keys(theirs), ...Object.keys(next)])].filter((p) => !sameEntry(theirs[p], next[p])).sort();
+    // Check outgoing paths against storage: another tab's change may not
+    // have reached us yet. Rescan before uploading a superseded draft.
+    const outgoing = changed.filter((p) => applicable(p, (next[p] ?? theirs[p])[1]));
+    await this.vault.refresh(outgoing);
+    if (outgoing.some((p) => this.vault.oidOf(p) !== (next[p]?.[0] ?? null))) return false;
     if (remote.empty) {
       // GitHub's Git API does not work on an empty repository: the first file goes through the contents API.
       const first = changed.find((p) => next[p]);
@@ -580,7 +596,7 @@ export class GitHubSync {
         pushed += [...new Set([...Object.keys(theirs), ...Object.keys(next)])].filter((p) => !sameEntry(theirs[p], next[p])).length;
         break;
       }
-      if (round === ROUNDS - 1) throw new SyncError("someone else kept sending changes to the repository at the same time; the next sync tries again");
+      if (round === ROUNDS - 1) throw new SyncError("the notebook or repository kept changing during sync; the next sync tries again");
     }
     st.lastPulled = pulled;
     st.lastPushed = pushed;
