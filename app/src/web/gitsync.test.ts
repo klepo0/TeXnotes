@@ -2,10 +2,10 @@
 // repository in memory and answers the REST calls the sync makes.
 
 import "fake-indexeddb/auto";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { conflictName, GitHubSync, mergeText, parseRepoUrl } from "./gitsync";
 import { putNotebook } from "./idb";
-import { WebVault } from "./vault";
+import { gitOid, WebVault } from "./vault";
 import { FakeGitHub } from "./fakeGithub";
 
 let gh: FakeGitHub;
@@ -228,6 +228,197 @@ describe("web sync with GitHub", () => {
     expect(h).toHaveLength(2);
     await a.s.restore("figure.png", h[1].id);
     expect([...(await a.v.readBytes("figure.png"))]).toEqual([...png]);
+  });
+});
+
+describe("changes after the web sync scan", () => {
+  // A second tab can commit before this tab receives its notification.
+  beforeEach(() => vi.stubGlobal("BroadcastChannel", undefined));
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  async function start(path = "n.tmd") {
+    await gh.commitFiles({ [path]: "base\n" });
+    const a = await device("phone");
+    expect((await a.s.sync()).lastError).toBeNull();
+    await gh.commitFiles({ [path]: "incoming\n" });
+    return a;
+  }
+
+  // Withhold a specific blob response until the local save has committed.
+  async function duringPull(s: GitHubSync, change: () => Promise<unknown>, blob = "incoming\n") {
+    const oid = await gitOid(new TextEncoder().encode(blob));
+    let changed: Promise<unknown> | undefined;
+    const fetch: typeof globalThis.fetch = async (url, init) => {
+      const response = await gh.fetch(url, init);
+      if (!changed && init?.method === "GET" && String(url).endsWith(`/git/blobs/${oid}`)) {
+        changed = change();
+        await changed;
+      }
+      return response;
+    };
+    vi.stubGlobal("fetch", fetch);
+    const st = await s.sync();
+    expect(changed).toBeDefined();
+    await changed;
+    return st;
+  }
+
+  function notes(v: WebVault) {
+    return Object.fromEntries(v.list().filter((f) => f.kind === "file").map(({ path }) => [path, text(v, path)]));
+  }
+
+  async function converges(v: WebVault, expected: Record<string, string>, conflicts: string[]) {
+    const reopened = await WebVault.open(v.name);
+    const s = new GitHubSync(reopened);
+    await s.load();
+    expect(notes(reopened)).toEqual(expected);
+    expect(s.status().conflicts).toEqual(conflicts);
+    expect((await s.sync()).lastError).toBeNull();
+    expect(gh.headTree()).toEqual(expected);
+    gh.requests = [];
+    expect(await s.sync()).toMatchObject({ lastError: null, lastPulled: 0, lastPushed: 0, conflicts });
+    expect(gh.requests.filter((r) => !r.startsWith("GET "))).toEqual([]);
+    expect(notes(reopened)).toEqual(expected);
+  }
+
+  it.each(["edit", "rename", "deletion"])("preserves both sides after a late %s", async (action) => {
+    const { v, s } = await start();
+    const st = await duringPull(s, () => {
+      if (action === "rename") return v.rename("n.tmd", "m.tmd");
+      if (action === "deletion") return v.delete("n.tmd");
+      return v.writeNote("n.tmd", "local\n", v.oidOf("n.tmd"));
+    });
+    expect(st.lastError).toBeNull();
+    expect(st.conflicts).toHaveLength(1);
+    expect(st.conflicts[0]).toMatch(/^n \(conflict .* phone\)\.tmd$/);
+    const expected: Record<string, string> = { [st.conflicts[0]]: "incoming\n" };
+    if (action === "rename") expected["m.tmd"] = "base\n";
+    else if (action === "edit") expected["n.tmd"] = "local\n";
+    expect(notes(v)).toEqual(expected);
+    await converges(v, expected, st.conflicts);
+  });
+
+  it.each(["this", "another"])("does not upload a draft replaced in %s tab during the merge", async (tab) => {
+    const { v, s } = await start();
+    const draft = await v.writeNote("n.tmd", "unsent\n", v.oidOf("n.tmd"));
+    const editor = tab === "this" ? v : await WebVault.open(v.name);
+    // The merge fetches the base before reading the local side.
+    const st = await duringPull(s, () => editor.writeNote("n.tmd", "local\n", draft.hash), "base\n");
+    expect(st.lastError).toBeNull();
+    expect(st.conflicts).toHaveLength(1);
+    expect(gh.blobs.has(draft.hash)).toBe(false);
+    await converges(v, { "n.tmd": "local\n", [st.conflicts[0]]: "incoming\n" }, st.conflicts);
+  });
+
+  it.each(["replace", "delete"])("keeps discarded lines out of a clean merge when a late save wins (%s)", async (action) => {
+    const base = "first\nmiddle\nlast\n";
+    const incoming = "first\nmiddle\nremote\n";
+    const latest = "replacement\nmiddle\nlast\n";
+    await gh.commitFiles({ "n.tmd": base });
+    const { v, s } = await device("phone");
+    expect((await s.sync()).lastError).toBeNull();
+    const draft = await v.writeNote("n.tmd", "discarded\nmiddle\nlast\n", v.oidOf("n.tmd"));
+    await gh.commitFiles({ "n.tmd": incoming });
+    const st = await duringPull(s, () => action === "delete" ? v.delete("n.tmd") : v.writeNote("n.tmd", latest, draft.hash), base);
+    expect(st.lastError).toBeNull();
+    expect(st.conflicts).toHaveLength(1);
+    expect(text(v, st.conflicts[0])).toBe(incoming);
+    const expected: Record<string, string> = { [st.conflicts[0]]: incoming };
+    if (action === "replace") expected["n.tmd"] = latest;
+    await converges(v, expected, st.conflicts);
+    for (const bytes of gh.blobs.values()) expect(new TextDecoder().decode(bytes)).not.toContain("discarded");
+  });
+
+  it("does not duplicate an identical late edit", async () => {
+    const { v, s } = await start();
+    const st = await duringPull(s, () => v.writeNote("n.tmd", "incoming\n", v.oidOf("n.tmd")));
+    expect(st.lastError).toBeNull();
+    expect(st.conflicts).toEqual([]);
+    await converges(v, { "n.tmd": "incoming\n" }, []);
+  });
+
+  it("keeps a folder moved in another tab out of the old location", async () => {
+    const { v, s } = await start("Old/n.tmd");
+    const other = await WebVault.open(v.name);
+    const st = await duringPull(s, () => other.rename("Old", "New"));
+    expect(st.lastError).toBeNull();
+    expect(st.conflicts).toHaveLength(1);
+    expect(st.conflicts[0]).not.toContain("/");
+    expect((await WebVault.open(v.name)).has("Old")).toBe(false);
+    await converges(v, { "New/n.tmd": "base\n", [st.conflicts[0]]: "incoming\n" }, st.conflicts);
+  });
+
+  it.each(["move", "delete", "move in another tab"])("does not recreate a folder for an incoming addition after a %s", async (action) => {
+    await gh.commitFiles({ "Old/n.tmd": "base\n" });
+    const { v, s } = await device("phone");
+    expect((await s.sync()).lastError).toBeNull();
+    const editor = action === "move in another tab" ? await WebVault.open(v.name) : v;
+    const path = action === "delete" ? "Old/sub/new.tmd" : "Old/new.tmd";
+    await gh.commitFiles({ [path]: "incoming\n" });
+    const st = await duringPull(s, () => action === "delete" ? editor.delete("Old") : editor.rename("Old", "New"));
+    expect(st.lastError).toBeNull();
+    expect((await WebVault.open(v.name)).has("Old")).toBe(false);
+    expect(st.conflicts).toHaveLength(1);
+    expect(st.conflicts[0]).not.toContain("/");
+    const expected: Record<string, string> = { [st.conflicts[0]]: "incoming\n" };
+    if (action !== "delete") expected["New/n.tmd"] = "base\n";
+    await converges(v, expected, st.conflicts);
+  });
+
+  it("allows a pull to replace the last file in a folder with a new subtree", async () => {
+    await gh.commitFiles({ "Old/n.tmd": "base\n" });
+    const { v, s } = await device("phone");
+    expect((await s.sync()).lastError).toBeNull();
+    await gh.commitFiles({ "Old/n.tmd": null, "Old/sub/new.tmd": "incoming\n" });
+    expect(await s.sync()).toMatchObject({ lastError: null, conflicts: [] });
+    await converges(v, { "Old/sub/new.tmd": "incoming\n" }, []);
+  });
+
+  it("keeps both edits when another tab takes the conflict name", async () => {
+    const { v, s } = await start();
+    const other = await WebVault.open(v.name);
+    vi.spyOn(Date, "now").mockReturnValue(Date.UTC(2026, 9, 3, 15, 30));
+    const taken = conflictName("n.tmd", "phone");
+    const st = await duringPull(s, async () => {
+      await other.writeNote("n.tmd", "local\n", other.oidOf("n.tmd"));
+      await other.createNote(taken, "unrelated\n");
+    });
+    expect(st.lastError).toBeNull();
+    expect(st.conflicts).toHaveLength(1);
+    expect(st.conflicts[0]).not.toBe(taken);
+    await converges(v, { "n.tmd": "local\n", [taken]: "unrelated\n", [st.conflicts[0]]: "incoming\n" }, st.conflicts);
+  });
+
+  it("keeps the old sync base if the conflict copy cannot be saved", async () => {
+    const { v, s } = await start();
+    const write = v.syncWrite.bind(v);
+    const spy = vi.spyOn(v, "syncWrite").mockImplementation(async (path, ...args) =>
+      path === "n.tmd" ? write(path, ...args) : "conflict",
+    );
+    const st = await duringPull(s, () => v.writeNote("n.tmd", "local\n", v.oidOf("n.tmd")));
+    expect(st.lastError).toMatch(/conflict copy/);
+    expect(gh.headTree()).toEqual({ "n.tmd": "incoming\n" });
+    spy.mockRestore();
+    const retry = await s.sync();
+    expect(retry.lastError).toBeNull();
+    expect(retry.conflicts).toHaveLength(1);
+    await converges(v, { "n.tmd": "local\n", [retry.conflicts[0]]: "incoming\n" }, retry.conflicts);
+  });
+
+  it("does not apply a remote deletion over a late local edit", async () => {
+    const { v, s } = await start();
+    await gh.commitFiles({ "n.tmd": null });
+    const remove = v.syncDelete.bind(v);
+    const spy = vi.spyOn(v, "syncDelete").mockImplementationOnce(async (path, oid) => {
+      await v.writeNote(path, "local\n", oid);
+      return remove(path, oid);
+    });
+    expect(await s.sync()).toMatchObject({ lastError: null, conflicts: [] });
+    expect(spy).toHaveBeenCalledOnce();
+    await converges(v, { "n.tmd": "local\n" }, []);
   });
 });
 
